@@ -1,0 +1,19 @@
+kafka-cluster/
+base/
+*-volumes/
+__pycache__/
+spark/data/
+.env
+CLAUDE.md
+.claude
+lakehouse/
+.spark-jars/
+.venv-notebook/
+.ipynb_checkpoints/
+# Giữ lại để không commit nhầm secret/state (không có trong de6d5be).
+secrets/
+.venv/
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
