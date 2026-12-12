@@ -278,7 +278,7 @@ services:
       - ./spark-volumes/data:/data
 
   minio:
-    image: quay.io/minio/minio:RELEASE.2024-12-13T22-19-12Z
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     ports:
       - '9000:9000'
       - '9001:9001'
@@ -297,7 +297,7 @@ services:
       - kafka-net
 
   minio-init:
-    image: quay.io/minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z
     entrypoint: sh
     command: >
       -c "
