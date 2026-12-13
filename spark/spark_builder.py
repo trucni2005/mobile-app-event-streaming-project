@@ -38,6 +38,7 @@ def load_job_config(layer: str, job: str) -> dict:
 def main():
     env = os.getenv("ENV", "dev")
     kafka_bootstrap_servers = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka1:9092,kafka2:9092,kafka3:9092")
+    schema_registry_url = os.getenv("SCHEMA_REGISTRY_URL", "http://schema-registry:8081")
     iceberg_catalog = os.getenv("ICEBERG_CATALOG", "catalog")
     iceberg_warehouse = os.getenv("ICEBERG_WAREHOUSE", f"s3a://lakehouse/{env}")
 
@@ -48,6 +49,7 @@ def main():
         config = load_job_config(layer, job)
         module = importlib.import_module(f"{layer}.{config['source']}")
         config["kafka_bootstrap_servers"] = kafka_bootstrap_servers
+        config["schema_registry_url"] = schema_registry_url
         config["iceberg_catalog"] = iceberg_catalog
         config["iceberg_warehouse"] = iceberg_warehouse
         config["iceberg_table"] = f"{iceberg_catalog}.{layer}.{config['table']}"

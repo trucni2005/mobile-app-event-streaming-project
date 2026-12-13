@@ -6,4 +6,3 @@ sink_adjust_event_to_bronze:
   kafka_group_id: adjust-event-streaming-consumer
   trigger_interval: "1 minutes"
   shuffle_partitions: 2
-  schema_registry_url: "http://schema-registry:8081"

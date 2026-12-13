@@ -1,6 +1,11 @@
+# DATA LANE: Debezium (CDC) -> Kafka + Schema Registry -> Spark -> Iceberg (MinIO) -> Trino -> Metabase
+# contract-net: network chung giữa 2 lane, tạo ngoài compose (make network).
+# Hợp đồng giữa 2 lane là Postgres (CDC): chỉ postgres (backend) và kconnect (data) join.
 networks:
-  kafka-net:
+  data-net:
     driver: bridge
+  contract-net:
+    external: true
 
 x-kafka-common: &kafka-common
   KAFKA_PROCESS_ROLES: 'broker,controller'
@@ -31,24 +36,6 @@ x-kafka-common: &kafka-common
   KAFKA_CONTROLLER_QUORUM_FETCH_TIMEOUT_MS: 10000
 
 services:
-  postgres:
-    image: postgres:16
-    container_name: postgres
-    ports:
-      - "5434:5432"
-    environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=postgres
-    command: ["postgres", "-c", "wal_level=logical", "-c", "timezone=Asia/Ho_Chi_Minh"]
-    volumes:
-      - ./postgres-db-volumes:/var/lib/postgresql/data
-      - ./ddl/postgresql/init.sql:/docker-entrypoint-initdb.d/init.sql
-    restart: always
-    # 1. This creates an isolated network for our Kafka cluster, ensuring secure communication between containers.
-    networks:
-      - kafka-net
-
   kafka1:
     image: confluentinc/cp-kafka:7.8.0
     hostname: kafka1
@@ -67,7 +54,7 @@ services:
     volumes:
       - ./kafka-cluster-volumes/kafka1/data:/var/lib/kafka/data
     networks:
-      - kafka-net
+      - data-net
 
   kafka2:
     image: confluentinc/cp-kafka:7.8.0
@@ -86,7 +73,7 @@ services:
     volumes:
       - ./kafka-cluster-volumes/kafka2/data:/var/lib/kafka/data
     networks:
-      - kafka-net
+      - data-net
 
   kafka3:
       image: confluentinc/cp-kafka:7.8.0
@@ -105,8 +92,30 @@ services:
       volumes:
         - ./kafka-cluster-volumes/kafka3/data:/var/lib/kafka/data
       networks:
-        - kafka-net
-  
+        - data-net
+
+  kconnect:
+    image: debezium/connect:1.9
+    container_name: kconnect
+    ports:
+      - 8083:8083
+    environment:
+      CONFIG_STORAGE_TOPIC: connect_configs
+      CONFIG_STORAGE_REPLICATION_FACTOR: 3
+      OFFSET_STORAGE_TOPIC: connect_offsets
+      OFFSET_STORAGE_REPLICATION_FACTOR: 3
+      STATUS_STORAGE_TOPIC: connect_statuses
+      STATUS_STORAGE_REPLICATION_FACTOR: 3
+      BOOTSTRAP_SERVERS: kafka1:9092,kafka2:9092,kafka3:9092
+    depends_on:
+      - kafka1
+      - kafka2
+      - kafka3
+    
+    networks:
+      - data-net
+      - contract-net
+
   schema-registry:
     image: confluentinc/cp-schema-registry:7.8.0
     hostname: schema-registry
@@ -122,8 +131,8 @@ services:
       SCHEMA_REGISTRY_HOST_NAME: schema-registry
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka1:9092,kafka2:9092,kafka3:9092
     networks:
-      - kafka-net
-  
+      - data-net
+
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: kafka-ui
@@ -142,50 +151,7 @@ services:
       - kafka3
       - kconnect
     networks:
-      - kafka-net
-  
-  kconnect:
-    image: debezium/connect:1.9
-    container_name: kconnect
-    ports:
-      - 8083:8083
-    environment:
-      CONFIG_STORAGE_TOPIC: connect_configs
-      CONFIG_STORAGE_REPLICATION_FACTOR: 3
-      OFFSET_STORAGE_TOPIC: connect_offsets
-      OFFSET_STORAGE_REPLICATION_FACTOR: 3
-      STATUS_STORAGE_TOPIC: connect_statuses
-      STATUS_STORAGE_REPLICATION_FACTOR: 3
-      BOOTSTRAP_SERVERS: kafka1:9092,kafka2:9092,kafka3:9092
-    depends_on:
-      - kafka1
-      - kafka2
-      - kafka3
-      - postgres
-    
-    networks:
-      - kafka-net
-  
-  simulator:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      target: simulator
-    container_name: simulator
-    ports:
-      - "8000:8000"
-    volumes:
-      - ./simulator:/app
-    environment:
-      - PG_HOST=${PG_HOST}
-      - PG_PORT=5432
-      - PG_DATABASE=${PG_DATABASE}
-      - PG_USER=${PG_USER}
-      - PG_PASSWORD=${PG_PASSWORD}
-    depends_on:
-      - postgres
-    networks:
-      - kafka-net
+      - data-net
 
   spark-master:
     build:
@@ -198,7 +164,7 @@ services:
       /opt/spark/bin/spark-class
       org.apache.spark.deploy.master.Master
     networks:
-      - kafka-net
+      - data-net
     ports:
       - "7070:8080"
       - "7077:7077"
@@ -206,6 +172,8 @@ services:
     environment:
       HOME: /tmp
       KAFKA_CONNECTOR_PACKAGE: org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.0
+      KAFKA_BOOTSTRAP_SERVERS: kafka1:9092,kafka2:9092,kafka3:9092
+      SCHEMA_REGISTRY_URL: http://schema-registry:8081
     volumes:
       - ./spark:/app
 
@@ -224,7 +192,7 @@ services:
     ports:
       - "8091:8091"
     networks:
-      - kafka-net
+      - data-net
     environment:
       SPARK_WORKER_CORES: 1
       SPARK_WORKER_MEMORY: 1g
@@ -248,7 +216,7 @@ services:
     ports:
       - "8092:8092"
     networks:
-      - kafka-net
+      - data-net
     environment:
       SPARK_WORKER_CORES: 1
       SPARK_WORKER_MEMORY: 1g
@@ -273,7 +241,7 @@ services:
     ports:
       - "18080:18080"
     networks:
-      - kafka-net
+      - data-net
     volumes:
       - ./spark-volumes/data:/data
 
@@ -294,7 +262,7 @@ services:
       retries: 5
     command: server --console-address ":9001" /data
     networks:
-      - kafka-net
+      - data-net
 
   minio-init:
     image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z
@@ -311,7 +279,7 @@ services:
       minio:
         condition: service_healthy
     networks:
-      - kafka-net
+      - data-net
 
   tooling-db:
     image: postgres:16
@@ -327,8 +295,8 @@ services:
       - ./tooling-db-volumes:/var/lib/postgresql/data
       - ./ddl/tooling/init.sql:/docker-entrypoint-initdb.d/init.sql
     networks:
-      - kafka-net
-  
+      - data-net
+
   iceberg-rest:
     image: tabulario/iceberg-rest:latest
     container_name: iceberg-rest
@@ -342,9 +310,10 @@ services:
     depends_on:
       - minio
     networks:
-      - kafka-net
+      - data-net
 
   # Metabase Service
+
   metabase:
     image: metabase/metabase:latest
     container_name: metabase
@@ -361,8 +330,8 @@ services:
     depends_on:
       - tooling-db
     networks:
-      - kafka-net
-  
+      - data-net
+
   trino:
     image: trinodb/trino:latest
     container_name: trino
@@ -377,4 +346,4 @@ services:
       - ./trino/catalog:/etc/trino/catalog
       - ./trino/etc/config.properties:/etc/trino/config.properties
     networks:
-      - kafka-net
+      - data-net

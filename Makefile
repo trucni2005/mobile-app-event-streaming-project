@@ -1,18 +1,35 @@
 -include .env
 
-postgres-up:
-	docker compose up -d postgres
+BE   = docker compose -p backend -f docker-compose.backend.yml
+DATA = docker compose -p data -f docker-compose.data.yml
+
+# Network chung giữa 2 lane (postgres <-> kconnect/Debezium)
+network:
+	docker network inspect contract-net >/dev/null 2>&1 || docker network create contract-net
+
+# ---------- BACKEND LANE ----------
+backend-up: network postgres-up simulator-up
+
+backend-down:
+	$(BE) down
+
+postgres-up: network
+	$(BE) up -d postgres
 	sleep 5
 
-kafka-up:
+simulator-up:
+	$(BE) up -d simulator
+
+# ---------- DATA LANE ----------
+kafka-up: network
 	mkdir -p kafka-cluster-volumes/kafka1/data kafka-cluster-volumes/kafka2/data kafka-cluster-volumes/kafka3/data
 	docker run --rm -v $(CURDIR)/kafka-cluster-volumes:/data alpine chown -R 1000:1000 /data
 	sleep 5
-	docker compose up -d kafka1 kafka2 kafka3
+	$(DATA) up -d kafka1 kafka2 kafka3
 	sleep 10
-	docker compose up -d kconnect schema-registry
+	$(DATA) up -d kconnect schema-registry
 	sleep 10
-	docker compose up -d kafka-ui
+	$(DATA) up -d kafka-ui
 
 register-schema:
 	jq -n --rawfile schema schema/adjust-event.avsc '{"schema": $$schema}' | \
@@ -26,15 +43,17 @@ register-connector:
 		-H "Content-Type: application/json" \
 		-d '{"name": "streaming-connector", "config": {"connector.class": "io.debezium.connector.postgresql.PostgresConnector", "database.hostname": "postgres", "database.port": "5432", "database.user": "postgres", "database.password": "postgres", "database.dbname": "postgres", "database.server.name": "adjust-dbserver", "slot.name": "debezium", "plugin.name": "pgoutput", "table.include.list": "adjust.event", "value.converter": "io.confluent.connect.avro.AvroConverter", "value.converter.schema.registry.url": "http://schema-registry:8081", "value.converter.schemas.enable": "true", "value.subject.name.strategy": "io.confluent.kafka.connect.avro.AvroValueSubjectNameStrategy", "key.converter": "org.apache.kafka.connect.storage.StringConverter", "transforms": "unwrap", "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState"}}'
 
-simulator-up:
-	docker compose up -d simulator
+data-up: network kafka-up minio-up spark-up
+
+data-down:
+	$(DATA) down
 
 minio-up:
-	docker compose up -d minio minio-init tooling-db iceberg-rest
+	$(DATA) up -d minio minio-init tooling-db iceberg-rest
 
-spark-up:
-	docker compose up -d spark-master spark-worker-1 spark-worker-2
-	docker compose exec \
+spark-up: network
+	$(DATA) up -d spark-master spark-worker-1 spark-worker-2
+	$(DATA) exec \
 		-e ENV=$(ENV) \
 		-e AWS_ACCESS_KEY_ID=$(AWS_ACCESS_KEY_ID) \
 		-e AWS_SECRET_ACCESS_KEY=$(AWS_SECRET_ACCESS_KEY) \
@@ -44,28 +63,32 @@ spark-up:
 		/app/spark_builder.py
 
 trino-up:
-	docker compose up -d trino
+	$(DATA) up -d trino
 
 metabase-up:
-	docker compose up -d metabase
+	$(DATA) up -d metabase
 	
-down:
-	docker compose down
+# ---------- CẢ 2 LANE ----------
+down: data-down backend-down
 
 build:
-	docker compose build
+	$(BE) build
+	$(DATA) build
 
 restart:
-	docker compose restart
+	$(BE) restart
+	$(DATA) restart
 
+# make logs SERVICE=kafka1 -> tự chọn lane chứa service đó
 logs:
-	docker compose logs -f $(SERVICE)
+	@if $(BE) config --services | grep -qx '$(SERVICE)'; then $(BE) logs -f $(SERVICE); else $(DATA) logs -f $(SERVICE); fi
 
 ps:
-	docker compose ps
+	$(BE) ps
+	$(DATA) ps
 
 spark-submit:
-	docker compose exec \
+	$(DATA) exec \
 		-e ENV=$(ENV) \
 		-e AWS_ACCESS_KEY_ID=$(AWS_ACCESS_KEY_ID) \
 		-e AWS_SECRET_ACCESS_KEY=$(AWS_SECRET_ACCESS_KEY) \

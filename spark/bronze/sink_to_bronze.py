@@ -27,7 +27,7 @@ def run(spark, config):
         .option("failOnDataLoss", "true") \
         .load()
 
-    schema_registry_url = config.get("schema_registry_url", "http://schema-registry:8081")
+    schema_registry_url = config["schema_registry_url"]
 
     def process_batch(batch_df, batch_id):
         # Confluent wire format: [magic 1B][schema id 4B][avro payload]

@@ -1,9 +1,11 @@
 # Adjust Streaming Project
 
-Pipeline dữ liệu streaming mô phỏng sự kiện attribution kiểu Adjust (install, ad revenue, subscription). Hệ thống chia làm 2 lane, nối với nhau qua **Kafka topic + Schema Registry** (hợp đồng dữ liệu giữa 2 lane):
+Pipeline dữ liệu streaming mô phỏng sự kiện attribution kiểu Adjust (install, ad revenue, subscription). Hệ thống chia làm 2 lane, mỗi lane 1 file compose riêng, nối với nhau qua **bảng Postgres `adjust.event`** (hợp đồng dữ liệu giữa 2 lane — Debezium đọc WAL của bảng này):
 
-- **Backend lane** — sinh event, lưu OLTP (Postgres), bắt CDC (Debezium) và publish Avro lên Kafka.
-- **Data lane** — Spark Structured Streaming đọc Kafka, ghi bảng Iceberg trên MinIO (bronze → silver → gold), query bằng Trino, dashboard bằng Metabase.
+- **Backend lane** ([docker-compose.backend.yml](docker-compose.backend.yml)) — sinh event, lưu OLTP (Postgres).
+- **Data lane** ([docker-compose.data.yml](docker-compose.data.yml)) — bắt CDC (Debezium) publish Avro lên Kafka, Spark Structured Streaming đọc Kafka, ghi bảng Iceberg trên MinIO (bronze → silver → gold), query bằng Trino, dashboard bằng Metabase.
+
+Network: mỗi lane có network riêng (`backend-net`, `data-net`); chỉ `postgres` và `kconnect` cùng join network chung `contract-net` (tạo bằng `make network`).
 
 ## Kiến trúc
 
@@ -12,25 +14,24 @@ flowchart TB
     subgraph BE["BACKEND LANE"]
         SIM["simulator"]
         PG[("Postgres<br/>adjust.event")]
-        DBZ["Debezium"]
-        K[["Kafka<br/>adjust-dbserver.adjust.event"]]
-        SR["Schema Registry"]
-        SIM --> PG --> DBZ --> K
-        DBZ -.-> SR
+        SIM --> PG
     end
 
     subgraph DATA["DATA LANE"]
+        DBZ["Debezium"]
+        K[["Kafka<br/>adjust-dbserver.adjust.event"]]
+        SR["Schema Registry"]
         SPB["Spark Streaming"]
         BR[("Iceberg bronze<br/>adjust_events")]
         SIL[("Iceberg silver")]
         GOLD[("Iceberg gold")]
         TR["Trino"]
         MB["Metabase"]
-        SPB --> BR -.-> SIL -.-> GOLD --> TR --> MB
+        DBZ --> K --> SPB --> BR -.-> SIL -.-> GOLD --> TR --> MB
+        DBZ -.-> SR -.-> SPB
     end
 
-    K --> SPB
-    SR -.-> SPB
+    PG -- "CDC (WAL) qua contract-net" --> DBZ
 ```
 
 > Iceberg lưu trên MinIO (`s3a://lakehouse/<env>`). Nét đứt bronze → silver → gold = chưa có job. Spark hiện dùng Iceberg **hadoop catalog**, còn Trino đọc qua **REST catalog** (`iceberg-rest`), nên Trino chưa thấy bảng do Spark tạo.
@@ -41,15 +42,15 @@ flowchart TB
 |---|---|
 | **simulator** | FastAPI sinh event install / ad-revenue / subscription ngẫu nhiên, ghi vào `adjust.event`. |
 | **postgres** | OLTP, `wal_level=logical`; bảng `adjust.event` đặt `REPLICA IDENTITY FULL` để CDC có đủ cột. DDL: [ddl/postgresql/init.sql](ddl/postgresql/init.sql). |
-| **kconnect** (Debezium) | Bắt CDC từ Postgres, publish lên Kafka. Connector phải đăng ký tay — xem [Setup](#setup) bước 4. |
-| **schema-registry** | Lưu Avro schema của value; Debezium tự đăng ký version mới khi bảng đổi DDL. Spark lấy bản `latest` 1 lần mỗi micro-batch. |
-| **kafka1/2/3** | Cluster KRaft 3 broker (không ZooKeeper). |
-| **kafka-ui** | Xem topic, message, trạng thái connector. |
 
 ### Data lane
 
 | Service | Vai trò |
 |---|---|
+| **kconnect** (Debezium) | Bắt CDC từ Postgres (backend lane, qua `contract-net`), publish lên Kafka. Connector phải đăng ký tay — xem [Setup](#setup) bước 4. |
+| **schema-registry** | Lưu Avro schema của value; Debezium tự đăng ký version mới khi bảng đổi DDL. Spark lấy bản `latest` 1 lần mỗi micro-batch. |
+| **kafka1/2/3** | Cluster KRaft 3 broker (không ZooKeeper). |
+| **kafka-ui** | Xem topic, message, trạng thái connector. |
 | **spark-master / spark-worker-1 / spark-worker-2** | Chạy các job trong `CONFIG_JOBS` của [spark/spark_builder.py](spark/spark_builder.py). Hiện chỉ có bronze: [spark/bronze/sink_to_bronze.py](spark/bronze/sink_to_bronze.py). |
 | **spark-history-server** | Xem lại event log của các job đã chạy. |
 | **minio** + **minio-init** | Object storage S3; `minio-init` tạo sẵn `lakehouse/{dev,prod}` và `data/{dev,prod}` (idempotent). |
@@ -57,7 +58,7 @@ flowchart TB
 | **trino** | SQL engine đọc Iceberg qua REST catalog ([trino/catalog/iceberg.properties](trino/catalog/iceberg.properties)). |
 | **tooling-db** + **metabase** | Postgres metadata cho Metabase (và DB `iceberg_catalog` dự phòng cho catalog JDBC); Metabase làm dashboard. |
 
-## Schema: Kafka (hợp đồng giữa 2 lane)
+## Schema: Kafka
 
 | Thuộc tính | Giá trị |
 |---|---|
@@ -170,10 +171,12 @@ Thêm job mới: thêm block vào `spark/<layer>/config.yaml` (có `source` = t�
 ## Setup
 
 1. Copy `.env.example` thành `.env` và điền giá trị (gồm `ENV`, thông tin Postgres cho simulator, credentials MinIO: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_ENDPOINT`).
-2. Backend lane: `make postgres-up`, `make kafka-up` (Kafka + kconnect + schema-registry + kafka-ui), `make simulator-up`. DDL Postgres chạy tự động lần đầu qua `docker-entrypoint-initdb.d`.
-3. Data lane: `make minio-up` (minio, minio-init, tooling-db, iceberg-rest), sau đó `make trino-up`, `make metabase-up` nếu cần query/dashboard.
+2. Backend lane: `make backend-up` (= `network` + `postgres-up` + `simulator-up`). DDL Postgres chạy tự động lần đầu qua `docker-entrypoint-initdb.d`. Phải bật trước data lane vì kconnect cần Postgres.
+3. Data lane: `make kafka-up` (Kafka + kconnect + schema-registry + kafka-ui), `make minio-up` (minio, minio-init, tooling-db, iceberg-rest), sau đó `make trino-up`, `make metabase-up` nếu cần query/dashboard.
 4. `make register-connector` để đăng ký connector Debezium (không persist — phải chạy lại sau khi teardown/wipe volume). Kiểm tra: `make connector-status` hoặc Kafka UI (http://localhost:8086 → Kafka Connect → debezium).
 5. `make spark-up` (khởi động Spark và submit) hoặc `make spark-submit` nếu Spark đã chạy — submit [spark/spark_builder.py](spark/spark_builder.py), chạy toàn bộ job trong `CONFIG_JOBS`. Credentials MinIO lấy từ `.env`, truyền vào container qua `-e`.
+
+Tắt: `make backend-down`, `make data-down`, hoặc `make down` (cả 2). `make data-up` = `kafka-up` + `minio-up` + `spark-up` nhưng **không** gồm `register-connector`.
 
 ## Ports
 
@@ -181,10 +184,10 @@ Thêm job mới: thêm block vào `spark/<layer>/config.yaml` (có `source` = t�
 |---|---|---|---|
 | Backend | Simulator (FastAPI) | 8000 | |
 | Backend | Postgres | 5434 | map vào 5432 trong container |
-| Backend | Kafka (broker 1/2/3) | 9092 / 9094 / 9096 | controller: 9093 / 9095 / 9097 |
-| Backend | Kafka Connect (Debezium) | 8083 | |
-| Backend | Schema Registry | 8081 | |
-| Backend | Kafka UI | 8086 | map vào 8080 trong container |
+| Data | Kafka (broker 1/2/3) | 9092 / 9094 / 9096 | controller: 9093 / 9095 / 9097 |
+| Data | Kafka Connect (Debezium) | 8083 | |
+| Data | Schema Registry | 8081 | |
+| Data | Kafka UI | 8086 | map vào 8080 trong container |
 | Data | Spark master UI | 7070 | map vào 8080 trong container |
 | Data | Spark master RPC | 7077 | |
 | Data | Spark driver UI | 4040 | chỉ lên khi có job đang chạy |
