@@ -32,16 +32,16 @@ kafka-up: network
 	$(DATA) up -d kafka-ui
 
 register-schema:
-	jq -n --rawfile schema schema/adjust-event.avsc '{"schema": $$schema}' | \
+	jq -n --rawfile schema schema/mobile-app-event.avsc '{"schema": $$schema}' | \
 	curl -X POST \
 	  -H "Content-Type: application/vnd.schemaregistry.v1+json" \
 	  --data @- \
-	  http://localhost:8081/subjects/adjust.event-value/versions
+	  http://localhost:8081/subjects/mobile_app.event-value/versions
 
 register-connector:
 	curl -X POST http://localhost:8083/connectors \
 		-H "Content-Type: application/json" \
-		-d '{"name": "streaming-connector", "config": {"connector.class": "io.debezium.connector.postgresql.PostgresConnector", "database.hostname": "postgres", "database.port": "5432", "database.user": "postgres", "database.password": "postgres", "database.dbname": "postgres", "database.server.name": "adjust-dbserver", "slot.name": "debezium", "plugin.name": "pgoutput", "table.include.list": "adjust.event", "value.converter": "io.confluent.connect.avro.AvroConverter", "value.converter.schema.registry.url": "http://schema-registry:8081", "value.converter.schemas.enable": "true", "value.subject.name.strategy": "io.confluent.kafka.connect.avro.AvroValueSubjectNameStrategy", "key.converter": "org.apache.kafka.connect.storage.StringConverter", "transforms": "unwrap", "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState"}}'
+		-d '{"name": "streaming-connector", "config": {"connector.class": "io.debezium.connector.postgresql.PostgresConnector", "database.hostname": "postgres", "database.port": "5432", "database.user": "postgres", "database.password": "postgres", "database.dbname": "postgres", "database.server.name": "mobile-app-dbserver", "slot.name": "debezium", "plugin.name": "pgoutput", "table.include.list": "mobile_app.event", "value.converter": "io.confluent.connect.avro.AvroConverter", "value.converter.schema.registry.url": "http://schema-registry:8081", "value.converter.schemas.enable": "true", "value.subject.name.strategy": "io.confluent.kafka.connect.avro.AvroValueSubjectNameStrategy", "key.converter": "org.apache.kafka.connect.storage.StringConverter", "transforms": "unwrap", "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState"}}'
 
 data-up: network kafka-up minio-up spark-up
 

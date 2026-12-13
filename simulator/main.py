@@ -16,7 +16,7 @@ async def lifespan(_: FastAPI):
     task.cancel()
 
 
-app = FastAPI(title="Adjust Event Simulator", lifespan=lifespan)
+app = FastAPI(title="Mobile App Event Simulator", lifespan=lifespan)
 
 DB_CONFIG = {
     "host": os.getenv("PG_HOST", "localhost"),
@@ -135,7 +135,7 @@ def insert_event(cur, activity_kind, attrs, adid, extra=None):
     placeholders_sql = ", ".join(f"%({column})s" for column in EVENT_COLUMNS)
     cur.execute(
         f"""
-        INSERT INTO adjust.event
+        INSERT INTO mobile_app.event
             (created_at, {columns_sql})
         VALUES
             (NOW(), {placeholders_sql})

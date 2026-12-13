@@ -1,6 +1,6 @@
-CREATE SCHEMA IF NOT EXISTS adjust;
+CREATE SCHEMA IF NOT EXISTS mobile_app;
 
-CREATE TABLE adjust.event (
+CREATE TABLE mobile_app.event (
     id SERIAL PRIMARY KEY,
     activity_kind VARCHAR(50),
     created_at TIMESTAMP,
@@ -58,4 +58,4 @@ CREATE TABLE adjust.event (
     is_organic BOOLEAN
 );
 
-ALTER TABLE adjust.event REPLICA IDENTITY FULL;
+ALTER TABLE mobile_app.event REPLICA IDENTITY FULL;
