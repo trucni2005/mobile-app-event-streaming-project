@@ -1,0 +1,16 @@
+namespace: backend
+resources:
+  - namespace.yaml
+  - postgres/service.yaml
+  - postgres/statefulset.yaml
+configMapGenerator:
+  - name: postgres-init
+    files:
+      - ../../ddl/postgresql/init.sql
+secretGenerator:
+  - name: pg-credentials
+    literals:
+      - POSTGRES_USER=postgres
+      - POSTGRES_DB=postgres
+    files:
+      - POSTGRES_PASSWORD=../../secrets/pg_superuser_password
