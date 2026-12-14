@@ -1,0 +1,43 @@
+apiVersion: apps/v1
+
+# Deployment: ứng dụng chạy 24/7, không lưu dữ liệu trong Pod
+kind: Deployment
+
+# metadata: Thông tin về đối tượng.
+metadata:
+  name: simulator
+  namespace: backend
+
+# spec: Thông tin chi tiết về đối tượng, bao gồm: thông tin về cấu hình, khai báo, ...
+spec:
+  replicas: 1
+  # selector.matchLabels: Deployment coi pod có nhãn app: simulator là pod của mình
+  # Bắt buộc với apps/v1, phải khớp template.metadata.labels
+  selector:
+    matchLabels:
+      app: simulator
+
+  template:
+    metadata:
+      labels:
+        app: simulator
+    spec:
+      containers:
+        - name: simulator
+          # Image build local vào minikube, không pull từ registry
+          image: simulator:dev
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8000
+          # PG_USER, PG_PASSWORD
+          envFrom:
+            - secretRef:
+                name: simulator-credentials
+          env:
+            # Service postgres là headless, DNS trả thẳng IP pod postgres-0
+            - name: PG_HOST
+              value: postgres
+            - name: PG_PORT
+              value: "5432"          # env phải là string
+            - name: PG_DATABASE
+              value: postgres

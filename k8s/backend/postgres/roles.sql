@@ -1,0 +1,24 @@
+-- User riêng cho từng app, quyền tối thiểu.
+-- Chạy SAU init.sql (cần bảng mobile_app.event). Trong /docker-entrypoint-initdb.d
+-- file chạy theo thứ tự tên: init.sql < roles.sql.
+-- Password đọc từ env của container postgres (\getenv cần psql >= 15).
+
+\getenv simulator_user PG_USER
+\getenv simulator_password PG_PASSWORD
+\getenv debezium_user PG_DEBEZIUM_USER
+\getenv debezium_password PG_DEBEZIUM_PASSWORD
+
+-- simulator: chỉ được ghi vào bảng event
+CREATE ROLE :"simulator_user" LOGIN PASSWORD :'simulator_password';
+GRANT USAGE ON SCHEMA mobile_app TO :"simulator_user";
+GRANT INSERT ON mobile_app.event TO :"simulator_user";
+GRANT SELECT (id) ON mobile_app.event TO :"simulator_user";           -- cho INSERT ... RETURNING id
+GRANT USAGE ON SEQUENCE mobile_app.event_id_seq TO :"simulator_user"; -- cho cột SERIAL
+
+-- debezium: đọc WAL (REPLICATION) + SELECT để snapshot
+CREATE ROLE :"debezium_user" LOGIN REPLICATION PASSWORD :'debezium_password';
+GRANT USAGE ON SCHEMA mobile_app TO :"debezium_user";
+GRANT SELECT ON mobile_app.event TO :"debezium_user";
+
+-- debezium không phải owner bảng nên không tự tạo được publication -> tạo sẵn
+CREATE PUBLICATION dbz_publication FOR TABLE mobile_app.event;

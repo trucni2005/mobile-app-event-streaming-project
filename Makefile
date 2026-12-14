@@ -20,6 +20,24 @@ postgres-up: network
 simulator-up:
 	$(BE) up -d simulator
 
+# Build + push image simulator lên GHCR: make simulator-push TAG=0.1.0
+SIMULATOR_IMAGE = ghcr.io/$(GHCR_USER)/simulator
+
+simulator-push:
+	@test -n "$(TAG)" || (echo "Thiếu TAG, vd: make simulator-push TAG=0.1.0" && exit 1)
+	@printf '%s' "$(GHCR_PUSH_TOKEN)" | docker login ghcr.io -u $(GHCR_USER) --password-stdin
+	docker build -t $(SIMULATOR_IMAGE):$(TAG) --target simulator .
+	docker push $(SIMULATOR_IMAGE):$(TAG)
+
+# imagePullSecret cho k8s pull image từ GHCR (token chỉ cần read:packages)
+# dry-run | apply: chạy lại nhiều lần không lỗi "already exists", đổi token thì cập nhật
+ghcr-pull-secret:
+	@kubectl -n backend create secret docker-registry ghcr-pull \
+		--docker-server=ghcr.io \
+		--docker-username=$(GHCR_USER) \
+		--docker-password="$(GHCR_PULL_TOKEN)" \
+		--dry-run=client -o yaml | kubectl apply -f -
+
 # ---------- DATA LANE ----------
 kafka-up: network
 	mkdir -p kafka-cluster-volumes/kafka1/data kafka-cluster-volumes/kafka2/data kafka-cluster-volumes/kafka3/data

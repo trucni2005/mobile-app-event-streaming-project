@@ -36,6 +36,11 @@ spec:
             # Secret sinh từ secretGenerator (k8s/backend/kustomization.yaml)
             - secretRef:
                 name: pg-credentials
+            # User/password của simulator và debezium cho roles.sql (\getenv)
+            - secretRef:
+                name: simulator-credentials
+            - secretRef:
+                name: debezium-credentials
           env:
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata

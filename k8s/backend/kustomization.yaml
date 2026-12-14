@@ -3,14 +3,20 @@ resources:
   - namespace.yaml
   - postgres/service.yaml
   - postgres/statefulset.yaml
+  - simulator/service.yaml
+  - simulator/deployment.yaml
 configMapGenerator:
   - name: postgres-init
     files:
-      - ../../ddl/postgresql/init.sql
+      - postgres/init.sql
+      - postgres/roles.sql   # chạy sau init.sql (thứ tự tên file)
 secretGenerator:
   - name: pg-credentials
-    literals:
-      - POSTGRES_USER=postgres
-      - POSTGRES_DB=postgres
-    files:
-      - POSTGRES_PASSWORD=../../secrets/pg_superuser_password
+    envs:
+      - secrets/pg.env
+  - name: simulator-credentials
+    envs:
+      - secrets/simulator.env
+  - name: debezium-credentials
+    envs:
+      - secrets/debezium.env
