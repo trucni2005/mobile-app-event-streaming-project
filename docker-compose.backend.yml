@@ -17,7 +17,8 @@ services:
       - POSTGRES_USER=postgres
       - POSTGRES_PASSWORD=postgres
       - POSTGRES_DB=postgres
-    command: ["postgres", "-c", "wal_level=logical", "-c", "timezone=Asia/Ho_Chi_Minh"]
+    # max_slot_wal_keep_size: slot (Debezium) giữ WAL tối đa 2GB, vượt thì slot bị invalidate thay vì làm đầy đĩa
+    command: ["postgres", "-c", "wal_level=logical", "-c", "timezone=Asia/Ho_Chi_Minh", "-c", "max_slot_wal_keep_size=2GB"]
     volumes:
       - ./postgres-db-volumes:/var/lib/postgresql/data
       - ./ddl/postgresql/init.sql:/docker-entrypoint-initdb.d/init.sql

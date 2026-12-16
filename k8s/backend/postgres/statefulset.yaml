@@ -32,6 +32,9 @@ spec:
             - "wal_level=logical"
             - "-c"
             - "timezone=Asia/Ho_Chi_Minh"
+            # Slot (Debezium) giữ WAL tối đa 2GB, vượt thì slot bị invalidate thay vì làm đầy đĩa
+            - "-c"
+            - "max_slot_wal_keep_size=2GB"
           envFrom:
             # Secret sinh từ secretGenerator (k8s/backend/kustomization.yaml)
             - secretRef:

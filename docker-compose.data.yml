@@ -24,13 +24,13 @@ x-kafka-common: &kafka-common
   # từ 2 replication xác nhận có bản sao thì mới cho đọc/ghi -> nếu ko thì trả lỗi
   KAFKA_MIN_INSYNC_REPLICAS: 2
   # Xóa log segment cũ hơn 1h để không giữ dữ liệu vô thời hạn trên đĩa
-  KAFKA_LOG_RETENTION_MS: 360000
+  KAFKA_LOG_RETENTION_MS: 3600000
   # Giới hạn thêm theo dung lượng mỗi partition (1GB) phòng khi throughput cao trong 2h
   KAFKA_LOG_RETENTION_BYTES: 1073741824
   # Broker check định kỳ 1 phút để dọn log hết hạn kịp
   KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS: 60000
   # Giảm segment size xuống 100MB để buộc roll over nhanh hơn (mặc định 1GB)
-  KAFKA_LOG_SEGMENT_BYTES: 31457280
+  KAFKA_LOG_SEGMENT_BYTES: 104857600
   KAFKA_NUM_PARTITIONS: 4
   KAFKA_CONTROLLER_QUORUM_ELECTION_TIMEOUT_MS: 5000
   KAFKA_CONTROLLER_QUORUM_FETCH_TIMEOUT_MS: 10000
@@ -95,7 +95,11 @@ services:
         - data-net
 
   kconnect:
-    image: debezium/connect:1.9
+    # Debezium 2.7 + Confluent Avro converter (xem stage kconnect trong Dockerfile)
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: kconnect
     container_name: kconnect
     ports:
       - 8083:8083
