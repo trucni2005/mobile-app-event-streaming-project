@@ -49,13 +49,6 @@ kafka-up: network
 	sleep 10
 	$(DATA) up -d kafka-ui
 
-register-schema:
-	jq -n --rawfile schema schema/mobile-app-event.avsc '{"schema": $$schema}' | \
-	curl -X POST \
-	  -H "Content-Type: application/vnd.schemaregistry.v1+json" \
-	  --data @- \
-	  http://localhost:8081/subjects/mobile_app.event-value/versions
-
 # Compatibility NONE cho subject của topic CDC: Postgres đổi schema kiểu gì Debezium cũng đăng ký được,
 # bronze nhận hết (cast string). Chạy trước register-connector.
 schema-compat:
@@ -64,10 +57,12 @@ schema-compat:
 	  --data '{"compatibility": "NONE"}' \
 	  http://localhost:8081/config/mobile-app-dbserver.mobile_app.event-value
 
+# heartbeat: 10s/lần UPDATE mobile_app.debezium_heartbeat (nằm trong publication, không trong table.include.list
+# nên không sinh topic) -> slot luôn tiến dù mobile_app.event im lặng.
 register-connector:
 	curl -X POST http://localhost:8083/connectors \
 		-H "Content-Type: application/json" \
-		-d '{"name": "streaming-connector", "config": {"connector.class": "io.debezium.connector.postgresql.PostgresConnector", "database.hostname": "postgres", "database.port": "5432", "database.user": "$(PG_DEBEZIUM_USER)", "database.password": "$(PG_DEBEZIUM_PASSWORD)", "database.dbname": "postgres", "topic.prefix": "mobile-app-dbserver", "schema.name.adjustment.mode": "avro","slot.name": "debezium", "plugin.name": "pgoutput", "publication.autocreate.mode": "disabled", "table.include.list": "mobile_app.event", "value.converter": "io.confluent.connect.avro.AvroConverter", "value.converter.schema.registry.url": "http://schema-registry:8081", "value.converter.schemas.enable": "true", "value.subject.name.strategy": "io.confluent.kafka.connect.avro.AvroValueSubjectNameStrategy", "key.converter": "org.apache.kafka.connect.storage.StringConverter", "transforms": "unwrap", "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState", "transforms.unwrap.delete.tombstone.handling.mode": "rewrite","transforms.unwrap.add.fields": "op,lsn,source.ts_ms,ts_ms"}}'
+		-d '{"name": "streaming-connector", "config": {"connector.class": "io.debezium.connector.postgresql.PostgresConnector", "database.hostname": "postgres", "database.port": "5432", "database.user": "$(PG_DEBEZIUM_USER)", "database.password": "$(PG_DEBEZIUM_PASSWORD)", "database.dbname": "postgres", "topic.prefix": "mobile-app-dbserver", "schema.name.adjustment.mode": "avro","slot.name": "debezium", "plugin.name": "pgoutput", "publication.autocreate.mode": "disabled", "table.include.list": "mobile_app.event", "heartbeat.interval.ms": "10000", "heartbeat.action.query": "UPDATE mobile_app.debezium_heartbeat SET ts = now()", "value.converter": "io.confluent.connect.avro.AvroConverter", "value.converter.schema.registry.url": "http://schema-registry:8081", "value.converter.schemas.enable": "true","key.converter": "org.apache.kafka.connect.storage.StringConverter", "transforms": "unwrap", "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState", "transforms.unwrap.delete.tombstone.handling.mode": "rewrite","transforms.unwrap.add.fields": "op,lsn,source.ts_ms,ts_ms"}}'
 
 data-up: network kafka-up minio-up spark-up
 

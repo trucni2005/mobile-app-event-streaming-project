@@ -20,5 +20,15 @@ CREATE ROLE :"debezium_user" LOGIN REPLICATION PASSWORD :'debezium_password';
 GRANT USAGE ON SCHEMA mobile_app TO :"debezium_user";
 GRANT SELECT ON mobile_app.event TO :"debezium_user";
 
+-- heartbeat: debezium định kỳ UPDATE bảng này (heartbeat.action.query) để luôn có LSN mới mà confirm,
+-- kể cả khi mobile_app.event im lặng -> slot vẫn tiến, WAL không dồn.
+-- 1 dòng duy nhất; cần PK vì bảng nằm trong publication (UPDATE cần replica identity).
+CREATE TABLE mobile_app.debezium_heartbeat (
+    id INT PRIMARY KEY,
+    ts TIMESTAMPTZ NOT NULL
+);
+INSERT INTO mobile_app.debezium_heartbeat VALUES (1, now());
+GRANT UPDATE (ts) ON mobile_app.debezium_heartbeat TO :"debezium_user"; -- query không có WHERE nên không cần SELECT
+
 -- debezium không phải owner bảng nên không tự tạo được publication -> tạo sẵn
-CREATE PUBLICATION dbz_publication FOR TABLE mobile_app.event;
+CREATE PUBLICATION dbz_publication FOR TABLE mobile_app.event, mobile_app.debezium_heartbeat;
