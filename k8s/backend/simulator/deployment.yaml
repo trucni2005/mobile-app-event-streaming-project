@@ -22,10 +22,13 @@ spec:
       labels:
         app: simulator
     spec:
+      # Package trên GHCR là private, cần secret để pull (tạo bằng `make ghcr-pull-secret`)
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: simulator
-          # Image build local vào minikube, không pull từ registry
-          image: simulator:dev
+          # Push bằng `make simulator-push TAG=0.1.1`
+          image: ghcr.io/trucni2005/simulator:0.1.1
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
