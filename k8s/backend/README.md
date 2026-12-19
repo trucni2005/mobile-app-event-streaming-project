@@ -1,6 +1,6 @@
 # k8s/backend
 
-Backend lane trên k8s (minikube, chỉ để học). Gồm Postgres và simulator, tương đương 2 service `postgres` và `simulator` trong [docker-compose.backend.yml](../../docker-compose.backend.yml).
+Backend lane trên k8s (minikube, chỉ để học). Gồm Postgres và simulator.
 
 ## Cấu trúc
 

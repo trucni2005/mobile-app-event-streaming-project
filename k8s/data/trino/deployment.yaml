@@ -40,6 +40,6 @@ spec:
               mountPath: /etc/trino/catalog
       volumes:
         - name: catalog
-          # Sinh từ configMapGenerator ở k8s/streaming/kustomization.yaml
+          # Sinh từ configMapGenerator ở k8s/data/kustomization.yaml
           configMap:
             name: trino-catalog
