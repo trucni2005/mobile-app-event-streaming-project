@@ -1,0 +1,15 @@
+# DNS: simulator.backend.svc.cluster.local:8000
+# ClusterIP: cung cấp IP tĩnh cho các Pod trong cùng 1 cluster để các pod có thể giao tiếp với nhau.
+apiVersion: v1
+kind: Service
+metadata:
+  name: simulator
+  namespace: backend
+spec:
+  type: ClusterIP          
+  selector:
+    app: simulator         # phải khớp label pod trong deployment.yaml
+  ports:
+    - port: 8000           # port của Service
+      targetPort: 8000     # port container (uvicorn)
+  

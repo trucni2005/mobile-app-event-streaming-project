@@ -1,0 +1,45 @@
+apiVersion: apps/v1
+
+# 1 pod vừa là coordinator vừa là worker (config mặc định của image, giống compose).
+kind: Deployment
+
+metadata:
+  name: trino
+  namespace: data
+
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: trino
+  template:
+    metadata:
+      labels:
+        app: trino
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: trino
+          image: trinodb/trino:latest
+          imagePullPolicy: IfNotPresent      # tag latest mặc định là Always
+          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY cho ${ENV:...} trong iceberg.properties
+          envFrom:
+            - secretRef:
+                name: minio-credentials
+          ports:
+            - name: http
+              containerPort: 8080
+          # Trino lấy heap = 80% RAM nó thấy. Không có limit thì nó thấy RAM của cả node.
+          resources:
+            requests:
+              memory: 2Gi
+            limits:
+              memory: 3Gi
+          volumeMounts:
+            - name: catalog
+              mountPath: /etc/trino/catalog
+      volumes:
+        - name: catalog
+          # Sinh từ configMapGenerator ở k8s/data/kustomization.yaml
+          configMap:
+            name: trino-catalog

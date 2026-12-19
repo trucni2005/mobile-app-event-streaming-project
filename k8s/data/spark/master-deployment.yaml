@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: spark-master
+  namespace: data
+
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: spark-master
+  template:
+    metadata:
+      labels:
+        app: spark-master
+    spec:
+      # BẮT BUỘC: Service tên spark-master làm k8s inject SPARK_MASTER_PORT=tcp://...
+      # Spark đọc đúng biến này làm port (số) -> lỗi khi khởi động.
+      enableServiceLinks: false
+      containers:
+        - name: spark-master
+          # Build local (target spark trong Dockerfile) rồi load vào minikube
+          image: spark:dev
+          imagePullPolicy: IfNotPresent
+          command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
+          ports:
+            - name: rpc
+              containerPort: 7077
+            - name: ui
+              containerPort: 8080

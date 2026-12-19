@@ -1,0 +1,32 @@
+apiVersion: batch/v1
+
+# Job: chạy xong thì dừng (tạo bucket), khác Deployment là luôn giữ pod chạy.
+# Job không sửa được sau khi tạo. Đổi file này hoặc đổi secret thì xoá trước khi apply:
+#   kubectl -n data delete job minio-init
+kind: Job
+
+metadata:
+  name: minio-init
+  namespace: data
+
+spec:
+  template:
+    spec:
+      # k8s không có depends_on: MinIO chưa sẵn sàng thì lệnh mc lỗi, container được chạy lại.
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: mc
+          image: pgsty/mc:RELEASE.2026-12-07T07-00-00Z
+          command:
+            - sh
+            - -c
+            - |
+              mc alias set local http://minio:9000 "$AWS_ACCESS_KEY_ID" "$AWS_SECRET_ACCESS_KEY" &&
+              mc mb -p local/lakehouse/dev &&
+              mc mb -p local/lakehouse/prod &&
+              mc mb -p local/data/prod &&
+              mc mb -p local/data/dev
+          envFrom:
+            - secretRef:
+                name: minio-credentials

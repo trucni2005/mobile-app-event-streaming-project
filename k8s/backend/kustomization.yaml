@@ -1,0 +1,22 @@
+namespace: backend
+resources:
+  - namespace.yaml
+  - postgres/service.yaml
+  - postgres/statefulset.yaml
+  - simulator/service.yaml
+  - simulator/deployment.yaml
+configMapGenerator:
+  - name: postgres-init
+    files:
+      - postgres/init.sql
+      - postgres/roles.sql   # chạy sau init.sql (thứ tự tên file)
+secretGenerator:
+  - name: pg-credentials
+    envs:
+      - secrets/pg.env
+  - name: simulator-credentials
+    envs:
+      - secrets/simulator.env
+  - name: debezium-credentials
+    envs:
+      - secrets/debezium.env

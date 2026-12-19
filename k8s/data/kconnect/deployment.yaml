@@ -1,0 +1,47 @@
+apiVersion: apps/v1
+
+# Deployment: Kafka Connect không giữ state trong pod. Config/offset/status của connector
+# nằm trong 3 topic Kafka (connect_configs, connect_offsets, connect_statuses).
+kind: Deployment
+
+metadata:
+  name: kconnect
+  namespace: data
+
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kconnect
+  template:
+    metadata:
+      labels:
+        app: kconnect
+    spec:
+      # Tắt biến môi trường tự sinh theo Service (KAFKA_PORT, KCONNECT_PORT=tcp://...)
+      # để không đè/lẫn với env cấu hình của image.
+      enableServiceLinks: false
+      containers:
+        - name: kconnect
+          # Debezium 2.7 + Avro converter, build local (target kconnect trong Dockerfile) rồi load vào minikube
+          image: kconnect:dev
+          imagePullPolicy: IfNotPresent
+          # k8s không có depends_on: Kafka chưa sẵn sàng thì container crash, k8s tự restart đến khi kết nối được.
+          env:
+            - name: BOOTSTRAP_SERVERS
+              value: "kafka-0.kafka:9092,kafka-1.kafka:9092,kafka-2.kafka:9092"
+            - name: CONFIG_STORAGE_TOPIC
+              value: connect_configs
+            - name: CONFIG_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: OFFSET_STORAGE_TOPIC
+              value: connect_offsets
+            - name: OFFSET_STORAGE_REPLICATION_FACTOR
+              value: "3"
+            - name: STATUS_STORAGE_TOPIC
+              value: connect_statuses
+            - name: STATUS_STORAGE_REPLICATION_FACTOR
+              value: "3"
+          ports:
+            - name: rest
+              containerPort: 8083

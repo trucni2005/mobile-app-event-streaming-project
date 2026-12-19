@@ -1,7 +1,7 @@
 from functools import reduce
 
 import requests
-from pyspark.sql.functions import col, expr, from_unixtime
+from pyspark.sql.functions import col, expr, to_date
 from pyspark.sql.avro.functions import from_avro
 
 # Schema theo id là bất biến -> cache vĩnh viễn trên driver
@@ -18,6 +18,8 @@ def _fetch_schema_by_id(schema_registry_url: str, schema_id: int) -> str:
 
 def run(spark, config):
     spark.conf.set("spark.sql.shuffle.partitions", str(config["shuffle_partitions"]))
+    # Ghi theo tên cột: cột mới (mergeSchema) nằm cuối bảng, còn DataFrame có event_date ở cuối
+    spark.conf.set("spark.sql.iceberg.check-ordering", "false")
 
     _input = spark.readStream \
         .format("kafka") \
@@ -34,6 +36,7 @@ def run(spark, config):
         df = batch_df.select(
             expr("cast(conv(hex(substring(value, 2, 4)), 16, 10) as int)").alias("schema_id"),
             expr("substring(value, 6, length(value) - 5)").alias("payload"),
+            col("timestamp").alias("kafka_timestamp"),
         ).persist()  # df dùng nhiều lần -> tránh đọc lại Kafka
 
         schema_ids = [r.schema_id for r in df.select("schema_id").distinct().collect()]
@@ -41,16 +44,26 @@ def run(spark, config):
             df.unpersist()
             return
 
-        # Decode từng nhóm message bằng đúng writer schema của nó
-        parts = [
-            df.filter(col("schema_id") == sid)
-              .select(from_avro(col("payload"), _fetch_schema_by_id(schema_registry_url, sid)).alias("data"))
-              .select("data.*")
-            for sid in schema_ids
-        ]
+        # Decode từng nhóm message bằng đúng writer schema của nó, rồi cast hết cột payload sang string:
+        # Postgres đổi kiểu cột thì bronze vẫn ghi được, silver parse theo _schema_id
+        def decode(sid):
+            decoded = df.filter(col("schema_id") == sid).select(
+                col("schema_id").alias("_schema_id"),
+                col("kafka_timestamp").alias("_kafka_timestamp"),
+                from_avro(col("payload"), _fetch_schema_by_id(schema_registry_url, sid)).alias("data"),
+            )
+            fields = decoded.schema["data"].dataType.fieldNames()
+            return decoded.select(
+                "_schema_id",
+                "_kafka_timestamp",
+                *[col("data").getField(f).cast("string").alias(f) for f in fields],
+            )
 
+        parts = [decode(sid) for sid in schema_ids]
+
+        # event_date theo thời điểm message vào Kafka: không phụ thuộc kiểu cột trong payload
         out = reduce(lambda a, b: a.unionByName(b, allowMissingColumns=True), parts) \
-            .withColumn("event_date", from_unixtime(col("created_at") / 1000000, "yyyy-MM-dd").cast("date"))
+            .withColumn("event_date", to_date(col("_kafka_timestamp")))
 
         table = config["iceberg_table"]
         if not spark.catalog.tableExists(table):

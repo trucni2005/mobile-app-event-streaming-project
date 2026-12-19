@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+
+# kind: Loại đối tượng kubenetes được tạo ra.
+# StatefulSet: dùng cho hệ thống cần giữ dữ liệu và danh tính riêng cho từng pod: postgresql, clickhouse, ...
+kind: StatefulSet
+
+# metadata: Thông tin về đối tượng.
+metadata:
+  name: postgres
+  namespace: backend
+
+# spec: Thông tin chi tiết về đối tượng, bao gồm: thông tin về cấu hình, khai báo, ...
+spec:
+  serviceName: postgres
+  replicas: 1
+  # selector.matchLabels là điều kiện lọc: StatefulSet coi có pod nào có nhãn app: postgres là pod của mình
+  # để đếm và quản lý.
+  selector:
+    matchLabels:
+      app: postgres
+  # template.metadata.labels: nhãn được gắn lên mỗi pod mà StatefulSet tạo ra.
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:18
+          args:
+            - "-c"
+            - "wal_level=logical"
+            - "-c"
+            - "timezone=Asia/Ho_Chi_Minh"
+            # Slot (Debezium) giữ WAL tối đa 2GB, vượt thì slot bị invalidate thay vì làm đầy đĩa
+            - "-c"
+            - "max_slot_wal_keep_size=2GB"
+          envFrom:
+            # Secret sinh từ secretGenerator (k8s/backend/kustomization.yaml)
+            - secretRef:
+                name: pg-credentials
+            # User/password của simulator và debezium cho roles.sql (\getenv)
+            - secretRef:
+                name: simulator-credentials
+            - secretRef:
+                name: debezium-credentials
+          env:
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          ports:
+            - containerPort: 5432
+          # Cơ chế giống volumeMounts trên Docker: mount data ra ổ đĩa (PVC), chỉ khác là lưu được trên bất kì
+          # node nào, chứ không phải là chỉ lưu trên máy host như docker.
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+      volumes:
+        - name: init
+          # Đọc từ configMap (generate từ configMapGenerator ở k8s/backend/kustomization.yaml)
+          configMap:
+            name: postgres-init
+  # Dữ liệu phải giữ lại khi pod chết: data của db, log của kafka, checkpoint của flink, spark, ...
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi
