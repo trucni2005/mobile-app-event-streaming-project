@@ -1,6 +1,6 @@
-# k8s/streaming
+# k8s/data
 
-Data lane trên k8s (minikube, chỉ để học), tương đương [docker-compose.data.yml](../../docker-compose.data.yml). Namespace `data`. Cần chạy [k8s/backend](../backend/README.md) trước vì Debezium đọc Postgres ở đó.
+Data lane trên k8s (minikube, chỉ để học). Namespace `data`. Cần chạy [k8s/backend](../backend/README.md) trước vì Debezium đọc Postgres ở đó.
 
 ```
 Postgres (ns backend) → kconnect → kafka → spark-streaming → Iceberg trên minio
@@ -27,14 +27,14 @@ Postgres (ns backend) → kconnect → kafka → spark-streaming → Iceberg tr�
 minikube config set memory 13g
 
 # 2. Secret (debezium.env phải khớp k8s/backend/secrets/debezium.env)
-cp -r k8s/streaming/secrets.example k8s/streaming/secrets   # rồi sửa password, MinIO cần tối thiểu 8 ký tự
+cp -r k8s/data/secrets.example k8s/data/secrets   # rồi sửa password, MinIO cần tối thiểu 8 ký tự
 
 # 3. Image tự build
 docker build -t kconnect:dev --target kconnect . && minikube image load kconnect:dev
 docker build -t spark:dev --target spark . && minikube image load spark:dev
 
 # 4. Apply
-kubectl apply -k k8s/streaming
+kubectl apply -k k8s/data
 kubectl -n data get pods -w
 ```
 
@@ -87,4 +87,4 @@ kubectl -n data exec deploy/trino -- trino --execute "SHOW CATALOGS"
 - **Connector `RUNNING` nhưng task `FAILED`**: xem mục `trace` trong status. Sửa xong nguyên nhân thì restart task: `kubectl -n data exec deploy/kconnect -- curl -s -X POST "localhost:8083/connectors/streaming-connector/restart?includeTasks=true&onlyFailed=true"`.
 - **Script init của Postgres chỉ chạy khi PVC còn trống.** Sửa `init.sql`/`roles.sql` sau đó thì phải tự chạy phần SQL mới bằng `psql`.
 - **Dừng lâu thì tắt cả minikube** (`minikube stop`). Nếu chỉ tắt `kconnect` mà Postgres vẫn chạy, replication slot giữ WAL tới 2GB rồi bị vô hiệu hoá.
-- **Xoá lane**: `kubectl delete -k k8s/streaming` xoá luôn namespace `data` và toàn bộ PVC, tức là mất dữ liệu.
+- **Xoá lane**: `kubectl delete -k k8s/data` xoá luôn namespace `data` và toàn bộ PVC, tức là mất dữ liệu.

@@ -1,25 +1,61 @@
 -include .env
 
-BE   = docker compose -p backend -f docker-compose.backend.yml
-DATA = docker compose -p data -f docker-compose.data.yml
+.PHONY: backend-up backend-down data-up data-down down build spark-submit ps logs restart connector-status simulator-push ghcr-pull-secret
 
-# Network chung giữa 2 lane (postgres <-> kconnect/Debezium)
-network:
-	docker network inspect contract-net >/dev/null 2>&1 || docker network create contract-net
+BE   = kubectl -n backend
+DATA = kubectl -n data
 
 # ---------- BACKEND LANE ----------
-backend-up: network postgres-up simulator-up
+backend-up:
+	kubectl apply -k k8s/backend
 
+# Tắt pod, giữ dữ liệu (PVC). Không dùng `kubectl delete -k`: xoá luôn namespace và PVC.
 backend-down:
-	$(BE) down
+	$(BE) scale deploy,sts --all --replicas=0
 
-postgres-up: network
-	$(BE) up -d postgres
-	sleep 5
+# ---------- DATA LANE ----------
+data-up:
+	kubectl apply -k k8s/data
 
-simulator-up:
-	$(BE) up -d simulator
+data-down:
+	$(DATA) scale deploy,sts --all --replicas=0
 
+# Code Spark nằm trong image: build lại, nạp vào minikube rồi chạy lại driver
+spark-submit:
+	docker build -t spark:dev --target spark .
+	minikube image load spark:dev
+	$(DATA) rollout restart deploy/spark-streaming
+
+connector-status:
+	@$(DATA) exec deploy/kconnect -- curl -s localhost:8083/connectors/streaming-connector/status
+
+# ---------- CẢ 2 LANE ----------
+down: data-down backend-down
+
+# Image tự build, cần nạp lại mỗi khi tạo mới cluster minikube (simulator pull từ GHCR)
+build:
+	docker build -t kconnect:dev --target kconnect .
+	docker build -t spark:dev --target spark .
+	minikube image load kconnect:dev
+	minikube image load spark:dev
+
+ps:
+	@$(BE) get pods
+	@$(DATA) get pods
+
+# SERVICE = nhãn app của pod, tự chọn namespace. Vd: make logs SERVICE=kafka
+NS = $(if $(filter $(SERVICE),postgres simulator),backend,data)
+
+logs:
+	@test -n "$(SERVICE)" || (echo "Thiếu SERVICE, vd: make logs SERVICE=kafka" && exit 1)
+	kubectl -n $(NS) logs -f -l app=$(SERVICE) --tail=50 --prefix
+
+# Xoá pod, Deployment/StatefulSet tự tạo lại
+restart:
+	@test -n "$(SERVICE)" || (echo "Thiếu SERVICE, vd: make restart SERVICE=trino" && exit 1)
+	kubectl -n $(NS) delete pod -l app=$(SERVICE)
+
+# ---------- IMAGE SIMULATOR (GHCR) ----------
 # Build + push image simulator lên GHCR: make simulator-push TAG=0.1.0
 SIMULATOR_IMAGE = ghcr.io/$(GHCR_USER)/simulator
 
@@ -37,86 +73,3 @@ ghcr-pull-secret:
 		--docker-username=$(GHCR_USER) \
 		--docker-password="$(GHCR_PULL_TOKEN)" \
 		--dry-run=client -o yaml | kubectl apply -f -
-
-# ---------- DATA LANE ----------
-kafka-up: network
-	mkdir -p kafka-cluster-volumes/kafka1/data kafka-cluster-volumes/kafka2/data kafka-cluster-volumes/kafka3/data
-	docker run --rm -v $(CURDIR)/kafka-cluster-volumes:/data alpine chown -R 1000:1000 /data
-	sleep 5
-	$(DATA) up -d kafka1 kafka2 kafka3
-	sleep 10
-	$(DATA) up -d kconnect schema-registry
-	sleep 10
-	$(DATA) up -d kafka-ui
-
-# Compatibility NONE cho subject của topic CDC: Postgres đổi schema kiểu gì Debezium cũng đăng ký được,
-# bronze nhận hết (cast string). Chạy trước register-connector.
-schema-compat:
-	curl -X PUT \
-	  -H "Content-Type: application/vnd.schemaregistry.v1+json" \
-	  --data '{"compatibility": "NONE"}' \
-	  http://localhost:8081/config/mobile-app-dbserver.mobile_app.event-value
-
-# heartbeat: 10s/lần UPDATE mobile_app.debezium_heartbeat (nằm trong publication, không trong table.include.list
-# nên không sinh topic) -> slot luôn tiến dù mobile_app.event im lặng.
-register-connector:
-	curl -X POST http://localhost:8083/connectors \
-		-H "Content-Type: application/json" \
-		-d '{"name": "streaming-connector", "config": {"connector.class": "io.debezium.connector.postgresql.PostgresConnector", "database.hostname": "postgres", "database.port": "5432", "database.user": "$(PG_DEBEZIUM_USER)", "database.password": "$(PG_DEBEZIUM_PASSWORD)", "database.dbname": "postgres", "topic.prefix": "mobile-app-dbserver", "schema.name.adjustment.mode": "avro","slot.name": "debezium", "plugin.name": "pgoutput", "publication.autocreate.mode": "disabled", "table.include.list": "mobile_app.event", "heartbeat.interval.ms": "10000", "heartbeat.action.query": "UPDATE mobile_app.debezium_heartbeat SET ts = now()", "value.converter": "io.confluent.connect.avro.AvroConverter", "value.converter.schema.registry.url": "http://schema-registry:8081", "value.converter.schemas.enable": "true","key.converter": "org.apache.kafka.connect.storage.StringConverter", "transforms": "unwrap", "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState", "transforms.unwrap.delete.tombstone.handling.mode": "rewrite","transforms.unwrap.add.fields": "op,lsn,source.ts_ms,ts_ms"}}'
-
-data-up: network kafka-up minio-up spark-up
-
-data-down:
-	$(DATA) down
-
-minio-up:
-	$(DATA) up -d minio minio-init tooling-db iceberg-rest
-
-spark-up: network
-	$(DATA) up -d spark-master spark-worker-1 spark-worker-2
-	$(DATA) exec \
-		-e ENV=$(ENV) \
-		-e AWS_ACCESS_KEY_ID=$(AWS_ACCESS_KEY_ID) \
-		-e AWS_SECRET_ACCESS_KEY=$(AWS_SECRET_ACCESS_KEY) \
-		-e S3_ENDPOINT=$(S3_ENDPOINT) \
-		spark-master /opt/spark/bin/spark-submit \
-		--master spark://spark-master:7077 \
-		/app/spark_builder.py
-
-trino-up:
-	$(DATA) up -d trino
-
-metabase-up:
-	$(DATA) up -d metabase
-	
-# ---------- CẢ 2 LANE ----------
-down: data-down backend-down
-
-build:
-	$(BE) build
-	$(DATA) build
-
-restart:
-	$(BE) restart
-	$(DATA) restart
-
-# make logs SERVICE=kafka1 -> tự chọn lane chứa service đó
-logs:
-	@if $(BE) config --services | grep -qx '$(SERVICE)'; then $(BE) logs -f $(SERVICE); else $(DATA) logs -f $(SERVICE); fi
-
-ps:
-	$(BE) ps
-	$(DATA) ps
-
-spark-submit:
-	$(DATA) exec \
-		-e ENV=$(ENV) \
-		-e AWS_ACCESS_KEY_ID=$(AWS_ACCESS_KEY_ID) \
-		-e AWS_SECRET_ACCESS_KEY=$(AWS_SECRET_ACCESS_KEY) \
-		-e S3_ENDPOINT=$(S3_ENDPOINT) \
-		spark-master /opt/spark/bin/spark-submit \
-		--master spark://spark-master:7077 \
-		/app/spark_builder.py
-
-connector-status:
-	curl http://localhost:8083/connectors/streaming-connector/status
