@@ -1,0 +1,71 @@
+apiVersion: batch/v1
+
+# Thay cho `make schema-compat` + `make register-connector`.
+# Connector nằm trong topic connect_configs nên chỉ cần đăng ký 1 lần. Đổi config thì:
+#   kubectl -n data delete job register-connector   rồi apply lại
+kind: Job
+
+metadata:
+  name: register-connector
+  namespace: data
+
+spec:
+  # Kafka cần 1-2 phút mới sẵn sàng, cho phép thử lại nhiều lần (giãn cách tăng dần)
+  backoffLimit: 10
+  template:
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      containers:
+        - name: register
+          image: kconnect:dev            # dùng lại vì đã có sẵn curl
+          imagePullPolicy: IfNotPresent
+          # PG_DEBEZIUM_USER, PG_DEBEZIUM_PASSWORD. Secret không dùng chung giữa các namespace
+          # nên phải có bản riêng ở đây, giá trị khớp với k8s/backend/secrets/debezium.env.
+          envFrom:
+            - secretRef:
+                name: debezium-credentials
+          command:
+            - bash
+            - -c
+            - |
+              set -e
+              # 1. Compatibility NONE, phải đặt trước khi connector đăng ký schema đầu tiên
+              curl -sS --fail -o /dev/null -X PUT \
+                -H "Content-Type: application/vnd.schemaregistry.v1+json" \
+                --data '{"compatibility": "NONE"}' \
+                http://schema-registry:8081/config/mobile-app-dbserver.mobile_app.event-value
+              echo "schema compatibility: NONE"
+
+              # 2. PUT .../config: chưa có thì tạo, có rồi thì cập nhật (POST chạy lần 2 sẽ lỗi 409)
+              # -o /dev/null: response chứa cả password, không in ra log
+              curl -sS --fail -o /dev/null -X PUT \
+                -H "Content-Type: application/json" \
+                --data @- \
+                http://kconnect:8083/connectors/streaming-connector/config <<JSON
+              {
+                "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
+                "database.hostname": "postgres.backend",
+                "database.port": "5432",
+                "database.user": "$PG_DEBEZIUM_USER",
+                "database.password": "$PG_DEBEZIUM_PASSWORD",
+                "database.dbname": "postgres",
+                "topic.prefix": "mobile-app-dbserver",
+                "schema.name.adjustment.mode": "avro",
+                "slot.name": "debezium",
+                "plugin.name": "pgoutput",
+                "publication.autocreate.mode": "disabled",
+                "table.include.list": "mobile_app.event",
+                "heartbeat.interval.ms": "10000",
+                "heartbeat.action.query": "UPDATE mobile_app.debezium_heartbeat SET ts = now()",
+                "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+                "value.converter": "io.confluent.connect.avro.AvroConverter",
+                "value.converter.schema.registry.url": "http://schema-registry:8081",
+                "value.converter.schemas.enable": "true",
+                "transforms": "unwrap",
+                "transforms.unwrap.type": "io.debezium.transforms.ExtractNewRecordState",
+                "transforms.unwrap.delete.tombstone.handling.mode": "rewrite",
+                "transforms.unwrap.add.fields": "op,lsn,source.ts_ms,ts_ms"
+              }
+              JSON
+              echo "connector: registered"
