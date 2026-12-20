@@ -1,0 +1,17 @@
+# DNS: minio.lakehouse.svc.cluster.local (9000: S3 API, 9001: web console)
+# Xem console: kubectl -n lakehouse port-forward svc/minio 9001:9001
+apiVersion: v1
+kind: Service
+metadata:
+  name: minio
+  namespace: lakehouse
+spec:
+  selector:
+    app: minio
+  ports:
+    - name: s3
+      port: 9000
+      targetPort: 9000
+    - name: console
+      port: 9001
+      targetPort: 9001

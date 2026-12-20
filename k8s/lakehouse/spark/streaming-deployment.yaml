@@ -1,0 +1,73 @@
+apiVersion: apps/v1
+
+# Driver của job streaming, thay cho `make spark-submit` (docker exec vào spark-master).
+# Dùng Deployment chứ không dùng Job: streaming chạy 24/7, driver chết thì k8s chạy lại từ checkpoint.
+# Code nằm trong image (COPY spark /app): sửa code thì build và load lại spark:dev.
+# Topic CDC chưa có (chưa đăng ký connector) thì job lỗi và restart tới khi có topic.
+kind: Deployment
+
+metadata:
+  name: spark-streaming
+  namespace: lakehouse
+
+spec:
+  replicas: 1
+  # Recreate: tắt driver cũ rồi mới bật driver mới. Mặc định (RollingUpdate) sẽ có lúc
+  # 2 driver cùng ghi 1 checkpoint.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: spark-streaming
+  template:
+    metadata:
+      labels:
+        app: spark-streaming
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: driver
+          image: spark:dev
+          imagePullPolicy: IfNotPresent
+          command:
+            - /opt/spark/bin/spark-submit
+            - --master
+            - spark://spark-master:7077
+            # Executor phải gọi ngược về driver. Tên pod của Deployment không có DNS nên dùng IP pod.
+            - --conf
+            - spark.driver.host=$(POD_IP)
+            # Ghi event log cho History Server (compose chưa bật nên History Server bên đó luôn trống)
+            - --conf
+            - spark.eventLog.enabled=true
+            - --conf
+            - spark.eventLog.dir=file:/data/spark-events
+            - /app/spark_builder.py
+          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+          envFrom:
+            - secretRef:
+                name: minio-credentials
+          env:
+            # Downward API: lấy thông tin của chính pod đưa vào env
+            - name: POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+            - name: ENV
+              value: dev
+            - name: S3_ENDPOINT
+              value: http://minio:9000
+            # Kafka, Schema Registry ở namespace streaming: gọi bằng <service>.<namespace>
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka-0.kafka.streaming:9092,kafka-1.kafka.streaming:9092,kafka-2.kafka.streaming:9092"
+            - name: SCHEMA_REGISTRY_URL
+              value: http://schema-registry.streaming:8081
+          ports:
+            - name: ui
+              containerPort: 4040
+          volumeMounts:
+            - name: events
+              mountPath: /data/spark-events
+      volumes:
+        - name: events
+          persistentVolumeClaim:
+            claimName: spark-events

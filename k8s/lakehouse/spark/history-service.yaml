@@ -1,0 +1,14 @@
+# Mở UI: kubectl -n lakehouse port-forward svc/spark-history-server 18080:18080
+# Job streaming đang chạy nằm ở mục "Show incomplete applications".
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-history-server
+  namespace: lakehouse
+spec:
+  selector:
+    app: spark-history-server
+  ports:
+    - name: ui
+      port: 18080
+      targetPort: 18080

@@ -1,0 +1,36 @@
+namespace: lakehouse
+resources:
+  - namespace.yaml
+  - minio/service.yaml
+  - minio/statefulset.yaml
+  - minio/init-job.yaml
+  - iceberg-rest/service.yaml
+  - iceberg-rest/deployment.yaml
+  - spark/master-service.yaml
+  - spark/master-deployment.yaml
+  - spark/worker-deployment.yaml
+  - spark/events-pvc.yaml
+  - spark/streaming-deployment.yaml
+  - spark/history-service.yaml
+  - spark/history-deployment.yaml
+  - trino/service.yaml
+  - trino/deployment.yaml
+  - tooling-db/service.yaml
+  - tooling-db/statefulset.yaml
+  - metabase/service.yaml
+  - metabase/deployment.yaml
+configMapGenerator:
+  - name: trino-catalog
+    files:
+      - trino/iceberg.properties
+  - name: tooling-init
+    files:
+      - tooling-db/init.sql
+secretGenerator:
+  # cp -r secrets.example secrets rồi sửa password (secrets/ đã gitignore)
+  - name: minio-credentials
+    envs:
+      - secrets/minio.env
+  - name: tooling-credentials
+    envs:
+      - secrets/tooling.env

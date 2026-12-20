@@ -1,0 +1,17 @@
+# DNS: spark-master.lakehouse.svc.cluster.local:7077 (worker và driver kết nối vào đây)
+# Xem UI: kubectl -n lakehouse port-forward svc/spark-master 7070:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: spark-master
+  namespace: lakehouse
+spec:
+  selector:
+    app: spark-master
+  ports:
+    - name: rpc
+      port: 7077
+      targetPort: 7077
+    - name: ui
+      port: 8080
+      targetPort: 8080

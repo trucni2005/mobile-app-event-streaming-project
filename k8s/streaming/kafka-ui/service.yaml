@@ -1,0 +1,14 @@
+# ClusterIP, không expose ra ngoài. Xem UI bằng port-forward:
+#   kubectl -n streaming port-forward svc/kafka-ui 8086:8080
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka-ui
+  namespace: streaming
+spec:
+  selector:
+    app: kafka-ui
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080

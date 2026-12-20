@@ -1,0 +1,20 @@
+# DNS từng broker: kafka-0.kafka.streaming.svc.cluster.local:9092 (kafka-1, kafka-2 tương tự)
+# Headless service: không có ClusterIP, DNS trả thẳng IP các pod, mỗi pod có DNS riêng.
+# Kafka cần headless vì client phải nói chuyện với đúng broker đang giữ leader của partition,
+# không được load balancing ngẫu nhiên. Client chỉ cần bootstrap vào 1 broker là lấy được danh sách còn lại.
+apiVersion: v1
+kind: Service
+metadata:
+  name: kafka              # phải trùng serviceName của StatefulSet
+  namespace: streaming
+spec:
+  clusterIP: None          # headless, đi cùng StatefulSet
+  selector:
+    app: kafka
+  ports:
+    - name: broker
+      port: 9092
+      targetPort: 9092
+    - name: controller
+      port: 9093
+      targetPort: 9093

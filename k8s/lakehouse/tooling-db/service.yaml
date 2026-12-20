@@ -1,0 +1,13 @@
+# DNS: tooling-db.lakehouse.svc.cluster.local:5432
+apiVersion: v1
+kind: Service
+metadata:
+  name: tooling-db
+  namespace: lakehouse
+spec:
+  clusterIP: None          # headless, đi cùng StatefulSet
+  selector:
+    app: tooling-db
+  ports:
+    - port: 5432
+      targetPort: 5432
