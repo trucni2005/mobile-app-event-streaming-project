@@ -1,0 +1,110 @@
+apiVersion: apps/v1
+
+# kind: Loại đối tượng kubenetes được tạo ra.
+# StatefulSet: dùng cho hệ thống cần giữ dữ liệu và danh tính riêng cho từng pod: postgresql, clickhouse, ...
+kind: StatefulSet
+
+# metadata: Thông tin về đối tượng.
+metadata:
+  name: kafka
+  namespace: streaming
+
+# spec: Thông tin chi tiết về đối tượng, bao gồm: thông tin về cấu hình, khai báo, ...
+spec:
+  serviceName: kafka
+  replicas: 3
+  # selector.matchLabels là điều kiện lọc: StatefulSet coi có pod nào có nhãn app: kafka là pod của mình
+  # để đếm và quản lý.
+  selector:
+    matchLabels:
+      app: kafka
+  # template.metadata.labels: nhãn được gắn lên mỗi pod mà StatefulSet tạo ra.
+  template:
+    metadata:
+      labels:
+        app: kafka
+    spec:
+      enableServiceLinks: false
+      # cp-kafka chạy user uid 1000 (giống chown 1000:1000 trong Makefile kafka-up)
+      securityContext:
+        fsGroup: 1000
+      containers:
+        - name: kafka
+          image: confluentinc/cp-kafka:7.8.0
+          # 3 pod dùng chung 1 template -> env giống nhau. Phần khác nhau giữa các broker
+          # (node id, advertised listener) lấy từ tên pod: kafka-0, kafka-1, kafka-2
+          command:
+            - bash
+            - -c
+            - |
+              ORD=${HOSTNAME##*-}                         # kafka-2 -> 2
+              export KAFKA_NODE_ID=$((ORD + 1))           # 1, 2, 3
+              export KAFKA_ADVERTISED_LISTENERS="PLAINTEXT://${HOSTNAME}.kafka.streaming.svc.cluster.local:9092"
+              exec /etc/confluent/docker/run
+          env:
+            - name: KAFKA_PROCESS_ROLES
+              value: "broker,controller"
+            # Bind mọi interface, giống nhau cho cả 3 pod nên để env chung
+            - name: KAFKA_LISTENERS
+              value: "PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093"
+            # Vote Controller: DNS riêng từng pod (qua headless service kafka)
+            - name: KAFKA_CONTROLLER_QUORUM_VOTERS
+              value: "1@kafka-0.kafka.streaming.svc.cluster.local:9093,2@kafka-1.kafka.streaming.svc.cluster.local:9093,3@kafka-2.kafka.streaming.svc.cluster.local:9093"
+            - name: KAFKA_LISTENER_SECURITY_PROTOCOL_MAP
+              value: "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT"
+            - name: KAFKA_CONTROLLER_LISTENER_NAMES
+              value: "CONTROLLER"
+            - name: KAFKA_INTER_BROKER_LISTENER_NAME
+              value: "PLAINTEXT"
+            - name: CLUSTER_ID
+              value: "0gDt4nK2qFB0RwIyKQpS7Kl5rglxiRyEmFwvGZP3ug"
+            # 3 replication mỗi topic consumer_offset
+            - name: KAFKA_OFFSET_TOPIC_REPLICATION_FACTOR
+              value: "3"
+            # rebalance ngay lập tức
+            - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
+              value: "0"
+            # 3 replication mặc định cho mỗi topic thông thường
+            - name: KAFKA_DEFAULT_REPLICATION_FACTOR
+              value: "3"
+            # từ 2 replication xác nhận có bản sao thì mới cho đọc/ghi -> nếu ko thì trả lỗi
+            - name: KAFKA_MIN_INSYNC_REPLICAS
+              value: "2"
+            # Xóa log segment cũ hơn 1h để không giữ dữ liệu vô thời hạn trên đĩa
+            - name: KAFKA_LOG_RETENTION_MS
+              value: "3600000"
+            # Giới hạn thêm theo dung lượng mỗi partition (1GB) phòng khi throughput cao trong 2h
+            - name: KAFKA_LOG_RETENTION_BYTES
+              value: "1073741824"
+            # Broker check định kỳ 1 phút để dọn log hết hạn kịp
+            - name: KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS
+              value: "60000"
+            # Giảm segment size xuống 100MB để buộc roll over nhanh hơn (mặc định 1GB)
+            - name: KAFKA_LOG_SEGMENT_BYTES
+              value: "104857600"
+            - name: KAFKA_NUM_PARTITIONS
+              value: "4"
+            - name: KAFKA_CONTROLLER_QUORUM_ELECTION_TIMEOUT_MS
+              value: "5000"
+            - name: KAFKA_CONTROLLER_QUORUM_FETCH_TIMEOUT_MS
+              value: "10000"
+
+          ports:
+            - name: broker
+              containerPort: 9092
+            - name: controller
+              containerPort: 9093
+          # Cơ chế giống volumeMounts trên Docker: mount data ra ổ đĩa (PVC), chỉ khác là lưu được trên bất kì
+          # node nào, chứ không phải là chỉ lưu trên máy host như docker.
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/kafka/data
+  # Dữ liệu phải giữ lại khi pod chết: data của db, log của kafka, checkpoint của flink, spark, ...
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 2Gi

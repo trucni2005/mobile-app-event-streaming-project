@@ -1,0 +1,37 @@
+apiVersion: apps/v1
+kind: Deployment
+
+metadata:
+  name: spark-history-server
+  namespace: lakehouse
+
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: spark-history-server
+  template:
+    metadata:
+      labels:
+        app: spark-history-server
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: history-server
+          image: spark:dev
+          imagePullPolicy: IfNotPresent
+          command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
+          env:
+            - name: SPARK_HISTORY_OPTS
+              value: "-Dspark.history.fs.logDirectory=file:/data/spark-events"
+          ports:
+            - name: ui
+              containerPort: 18080
+          volumeMounts:
+            - name: events
+              mountPath: /data/spark-events
+              readOnly: true
+      volumes:
+        - name: events
+          persistentVolumeClaim:
+            claimName: spark-events

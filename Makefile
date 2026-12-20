@@ -1,9 +1,10 @@
 -include .env
 
-.PHONY: backend-up backend-down data-up data-down down build spark-submit ps logs restart connector-status simulator-push ghcr-pull-secret
+.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down build spark-submit ps logs restart connector-status simulator-push ghcr-pull-secret
 
-BE   = kubectl -n backend
-DATA = kubectl -n data
+BE     = kubectl -n backend
+STREAM = kubectl -n streaming
+LAKE   = kubectl -n lakehouse
 
 # ---------- BACKEND LANE ----------
 backend-up:
@@ -13,24 +14,31 @@ backend-up:
 backend-down:
 	$(BE) scale deploy,sts --all --replicas=0
 
-# ---------- DATA LANE ----------
-data-up:
-	kubectl apply -k k8s/data
+# ---------- STREAMING LANE ----------
+streaming-up:
+	kubectl apply -k k8s/streaming
 
-data-down:
-	$(DATA) scale deploy,sts --all --replicas=0
+streaming-down:
+	$(STREAM) scale deploy,sts --all --replicas=0
+
+connector-status:
+	@$(STREAM) exec deploy/kconnect -- curl -s localhost:8083/connectors/streaming-connector/status
+
+# ---------- LAKEHOUSE LANE ----------
+lakehouse-up:
+	kubectl apply -k k8s/lakehouse
+
+lakehouse-down:
+	$(LAKE) scale deploy,sts --all --replicas=0
 
 # Code Spark nằm trong image: build lại, nạp vào minikube rồi chạy lại driver
 spark-submit:
 	docker build -t spark:dev --target spark .
 	minikube image load spark:dev
-	$(DATA) rollout restart deploy/spark-streaming
+	$(LAKE) rollout restart deploy/spark-streaming
 
-connector-status:
-	@$(DATA) exec deploy/kconnect -- curl -s localhost:8083/connectors/streaming-connector/status
-
-# ---------- CẢ 2 LANE ----------
-down: data-down backend-down
+# ---------- CẢ 3 LANE ----------
+down: lakehouse-down streaming-down backend-down
 
 # Image tự build, cần nạp lại mỗi khi tạo mới cluster minikube (simulator pull từ GHCR)
 build:
@@ -41,10 +49,11 @@ build:
 
 ps:
 	@$(BE) get pods
-	@$(DATA) get pods
+	@$(STREAM) get pods
+	@$(LAKE) get pods
 
 # SERVICE = nhãn app của pod, tự chọn namespace. Vd: make logs SERVICE=kafka
-NS = $(if $(filter $(SERVICE),postgres simulator),backend,data)
+NS = $(if $(filter $(SERVICE),postgres simulator),backend,$(if $(filter $(SERVICE),kafka kconnect schema-registry kafka-ui),streaming,lakehouse))
 
 logs:
 	@test -n "$(SERVICE)" || (echo "Thiếu SERVICE, vd: make logs SERVICE=kafka" && exit 1)

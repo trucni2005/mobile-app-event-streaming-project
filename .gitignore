@@ -6,7 +6,6 @@ spark/data/
 .env
 CLAUDE.md
 .claude
-lakehouse/
 .spark-jars/
 .venv-notebook/
 .ipynb_checkpoints/

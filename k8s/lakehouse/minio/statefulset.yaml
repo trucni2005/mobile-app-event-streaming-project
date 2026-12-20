@@ -1,0 +1,61 @@
+apiVersion: apps/v1
+
+# StatefulSet: MinIO giữ dữ liệu thật (data + metadata của Iceberg, checkpoint của Spark) nên cần PVC.
+kind: StatefulSet
+
+metadata:
+  name: minio
+  namespace: lakehouse
+
+spec:
+  serviceName: minio
+  replicas: 1
+  selector:
+    matchLabels:
+      app: minio
+  template:
+    metadata:
+      labels:
+        app: minio
+    spec:
+      # Service tên minio -> k8s inject MINIO_PORT=tcp://..., tắt để không lẫn với env MINIO_* của image.
+      enableServiceLinks: false
+      containers:
+        - name: minio
+          image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+          args: ["server", "--console-address", ":9001", "/data"]
+          # Secret đặt tên key theo AWS_*, còn MinIO đọc MINIO_ROOT_* -> map từng key bằng secretKeyRef
+          # (envFrom chỉ nạp nguyên tên key, không đổi tên được).
+          env:
+            - name: MINIO_ROOT_USER
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: AWS_ACCESS_KEY_ID
+            - name: MINIO_ROOT_PASSWORD      # tối thiểu 8 ký tự
+              valueFrom:
+                secretKeyRef:
+                  name: minio-credentials
+                  key: AWS_SECRET_ACCESS_KEY
+          ports:
+            - name: s3
+              containerPort: 9000
+            - name: console
+              containerPort: 9001
+          # Tương đương healthcheck trong compose: chưa ready thì Service chưa chuyển request vào pod.
+          readinessProbe:
+            httpGet:
+              path: /minio/health/ready
+              port: 9000
+            periodSeconds: 5
+          volumeMounts:
+            - name: data
+              mountPath: /data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

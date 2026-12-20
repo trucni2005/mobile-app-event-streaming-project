@@ -1,0 +1,17 @@
+namespace: streaming
+resources:
+  - namespace.yaml
+  - kafka/service.yaml
+  - kafka/statefulset.yaml
+  - kconnect/service.yaml
+  - kconnect/deployment.yaml
+  - kconnect/register-job.yaml
+  - schema-registry/service.yaml
+  - schema-registry/deployment.yaml
+  - kafka-ui/service.yaml
+  - kafka-ui/deployment.yaml
+secretGenerator:
+  # cp -r secrets.example secrets rồi sửa password (secrets/ đã gitignore)
+  - name: debezium-credentials      # phải khớp k8s/backend/secrets/debezium.env
+    envs:
+      - secrets/debezium.env

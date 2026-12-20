@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+
+# Danh sách bảng nằm trong SQLite in-memory (mặc định của image, giống compose): pod restart là mất.
+kind: Deployment
+
+metadata:
+  name: iceberg-rest
+  namespace: lakehouse
+
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: iceberg-rest
+  template:
+    metadata:
+      labels:
+        app: iceberg-rest
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: iceberg-rest
+          image: tabulario/iceberg-rest:latest
+          imagePullPolicy: IfNotPresent      # tag latest mặc định là Always
+          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+          envFrom:
+            - secretRef:
+                name: minio-credentials
+          # CATALOG_X__Y_Z -> property x-y.z của Iceberg catalog
+          env:
+            - name: CATALOG_WAREHOUSE
+              value: s3://lakehouse/dev
+            - name: CATALOG_IO__IMPL
+              value: org.apache.iceberg.aws.s3.S3FileIO
+            # Không có 2 dòng này thì S3FileIO gọi thẳng AWS S3 thật thay vì MinIO (compose đang thiếu)
+            - name: CATALOG_S3_ENDPOINT
+              value: http://minio:9000
+            - name: CATALOG_S3_PATH__STYLE__ACCESS
+              value: "true"
+            - name: AWS_REGION               # AWS SDK bắt buộc có, MinIO không quan tâm giá trị
+              value: us-east-1
+          ports:
+            - name: http
+              containerPort: 8181
