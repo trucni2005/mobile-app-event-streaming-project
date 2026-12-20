@@ -23,11 +23,9 @@ flowchart TB
     subgraph LH["LAKEHOUSE LANE"]
         SPB["Spark Streaming"]
         BR[("Iceberg bronze<br/>mobile_app_events")]
-        SIL[("Iceberg silver")]
-        GOLD[("Iceberg gold")]
         TR["Trino"]
         MB["Metabase"]
-        SPB --> BR -.-> SIL -.-> GOLD --> TR --> MB
+        SPB --> BR -.-> TR --> MB
     end
 
     K --> SPB
@@ -48,7 +46,7 @@ flowchart TB
 
 ## Đổi schema (Postgres → bronze)
 
-Backend `ALTER TABLE` kiểu gì thì bronze vẫn ghi được. Việc parse đúng định dạng để silver lo.
+Backend `ALTER TABLE` kiểu gì thì bronze vẫn ghi được. Bronze giữ dữ liệu thô, không parse lại kiểu.
 
 | Lớp | Xử lý | Ở đâu |
 |---|---|---|
@@ -64,9 +62,3 @@ Job `register-connector` đặt compatibility trước rồi mới đăng ký co
 | Xoá cột | Cột vẫn còn, dòng mới null |
 | Đổi tên cột | Như xoá cột cũ + thêm cột mới |
 | Đổi kiểu cột | Bảng không đổi (đã là string), nhưng giá trị đổi định dạng. Vd `created_at` `TIMESTAMP` → `TIMESTAMPTZ`: `"1765876543000000"` → `"2026-12-16T09:15:43Z"` |
-
-Silver parse theo `_schema_id` (xem schema: `curl localhost:8081/schemas/ids/<id>`).
-
-Lưu ý:
-- Bảng bronze tạo từ code cũ (cột giữ kiểu gốc) phải `DROP TABLE catalog.bronze.mobile_app_events` để job tạo lại bảng all-string. Muốn nạp lại từ đầu thì xoá thêm checkpoint (chỉ còn dữ liệu trong retention Kafka).
-- Message hỏng vẫn làm chết job: `from_avro` chạy `FAILFAST`.
