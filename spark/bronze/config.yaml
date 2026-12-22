@@ -3,6 +3,5 @@ sink_mobile_app_event_to_bronze:
   source: sink_to_bronze
   table: mobile_app_events
   kafka_topic: mobile-app-dbserver.mobile_app.event
-  kafka_group_id: mobile-app-event-streaming-consumer
   trigger_interval: "1 minutes"
   shuffle_partitions: 2

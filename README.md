@@ -41,8 +41,8 @@ flowchart TB
 | Streaming | kconnect | Debezium: CDC từ Postgres → Kafka (Avro) |
 | Streaming | kafka-0/1/2, schema-registry, kafka-ui | Kafka KRaft 3 broker, lưu Avro schema, UI |
 | Lakehouse | spark-master, spark-worker (x2), spark-streaming, spark-history-server | Chạy job streaming ([spark/](spark/)) |
-| Lakehouse | minio, iceberg-rest | Object storage + Iceberg REST catalog |
-| Lakehouse | trino, tooling-db, metabase | Query SQL + dashboard |
+| Lakehouse | minio, iceberg-rest | Object storage + Iceberg REST catalog (Spark và Trino dùng chung) |
+| Lakehouse | trino, tooling-db, metabase | Query SQL + dashboard. `tooling-db` lưu DB của Metabase và Iceberg catalog |
 
 ## Đổi schema (Postgres → bronze)
 

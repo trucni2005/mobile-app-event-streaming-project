@@ -1,6 +1,6 @@
 apiVersion: apps/v1
 
-# 1 Deployment 2 replicas thay cho spark-worker-1 và spark-worker-2 bên compose.
+# Deployment 2 replicas: các worker giống hệt nhau, không cần tên/ổ đĩa riêng như StatefulSet.
 # Không cần Service: worker tự đăng ký IP của pod với master.
 kind: Deployment
 

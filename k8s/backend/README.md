@@ -11,7 +11,7 @@ k8s/backend/
 ├── secrets/                  # gitignore, copy từ secrets.example/ rồi sửa password
 ├── secrets.example/          # mẫu: pg.env, simulator.env, debezium.env
 ├── postgres/
-│   ├── init.sql              # DDL riêng cho k8s (bản copy từ ddl/postgresql/)
+│   ├── init.sql              # DDL bảng mobile_app.event
 │   ├── roles.sql             # user least-privilege cho simulator & debezium
 │   ├── service.yaml          # headless service
 │   └── statefulset.yaml      # Postgres + PVC 2Gi
@@ -31,7 +31,8 @@ k8s/backend/
 | StatefulSet | `postgres` | 1 replica, `wal_level=logical` (cho Debezium) |
 | PVC | `data-postgres-0` | 2Gi, sinh từ `volumeClaimTemplates` |
 | Service | `simulator` | ClusterIP. DNS: `simulator.backend.svc.cluster.local:8000` |
-| Deployment | `simulator` | 1 replica, image `simulator:dev` (load thẳng vào minikube), secret nạp qua `envFrom` |
+| Secret | `ghcr-pull` | Tạo bằng `make ghcr-pull-secret` (không qua kustomize), để pull image private từ GHCR |
+| Deployment | `simulator` | 1 replica, image `ghcr.io/<user>/simulator:<tag>`, secret nạp qua `envFrom` |
 
 ## Chạy
 
@@ -39,12 +40,12 @@ k8s/backend/
 # 1. Secret
 cp -r k8s/backend/secrets.example k8s/backend/secrets   # rồi sửa password
 
-# 2. Image simulator: build trên máy rồi load vào minikube (không qua registry)
-docker build -t simulator:dev --target simulator .
-minikube image load simulator:dev
-
-# 3. Apply cả lane
+# 2. Apply cả lane (tạo namespace backend)
 kubectl apply -k k8s/backend
+
+# 3. Secret để pull image simulator từ GHCR (cần GHCR_USER, GHCR_PULL_TOKEN trong .env).
+#    Trước bước này pod simulator báo ImagePullBackOff, có secret thì k8s tự pull lại.
+make ghcr-pull-secret
 ```
 
 Lần đầu PVC còn trống, Postgres tự chạy `init.sql` rồi `roles.sql`. Nếu PVC đã có data từ trước, script init bị bỏ qua, phải chạy `roles.sql` bằng tay **một lần** (chạy lại sẽ lỗi `already exists`):
@@ -68,4 +69,4 @@ kubectl -n backend port-forward svc/simulator 8000:8000
 
 - Dùng `kubectl apply -k`, không dùng `-f`: `-f` không sinh Secret/ConfigMap, Deployment sẽ trỏ tới secret không tồn tại (`CreateContainerConfigError`).
 - Đổi password trong `secrets/` chỉ cập nhật Secret. Role đã tạo trong Postgres phải `ALTER ROLE ... PASSWORD` bằng tay.
-- Sửa code simulator thì build và load lại image. Muốn đi qua registry (GHCR): `make simulator-push TAG=x.y.z`, `make ghcr-pull-secret`, rồi đổi `image:` và thêm `imagePullSecrets` trong deployment.
+- Sửa code simulator: `make simulator-push TAG=x.y.z` rồi đổi tag `image:` trong `simulator/deployment.yaml` và apply lại.

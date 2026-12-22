@@ -1,6 +1,6 @@
 apiVersion: apps/v1
 
-# 1 pod vừa là coordinator vừa là worker (config mặc định của image, giống compose).
+# 1 pod vừa là coordinator vừa là worker (config mặc định của image).
 kind: Deployment
 
 metadata:
@@ -20,8 +20,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: trino
-          image: trinodb/trino:latest
-          imagePullPolicy: IfNotPresent      # tag latest mặc định là Always
+          image: trinodb/trino:484
           # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY cho ${ENV:...} trong iceberg.properties
           envFrom:
             - secretRef:

@@ -1,18 +1,8 @@
-kafka-cluster/
-base/
-*-volumes/
-__pycache__/
-spark/data/
 .env
+secrets/
+__pycache__/
+.venv/
+# Dữ liệu cũ thời Docker Compose còn trên máy (thư mục của root)
+*-volumes/
 CLAUDE.md
 .claude
-.spark-jars/
-.venv-notebook/
-.ipynb_checkpoints/
-# Giữ lại để không commit nhầm secret/state (không có trong de6d5be).
-secrets/
-.venv/
-.terraform/
-*.tfstate
-*.tfstate.*
-*.tfvars

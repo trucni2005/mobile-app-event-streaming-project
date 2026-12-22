@@ -1,6 +1,6 @@
 apiVersion: apps/v1
 
-# Driver của job streaming, thay cho `make spark-submit` (docker exec vào spark-master).
+# Driver của job streaming: pod chạy spark-submit, executor chạy trên spark-worker.
 # Dùng Deployment chứ không dùng Job: streaming chạy 24/7, driver chết thì k8s chạy lại từ checkpoint.
 # Code nằm trong image (COPY spark /app): sửa code thì build và load lại spark:dev.
 # Topic CDC chưa có (chưa đăng ký connector) thì job lỗi và restart tới khi có topic.
@@ -36,7 +36,7 @@ spec:
             # Executor phải gọi ngược về driver. Tên pod của Deployment không có DNS nên dùng IP pod.
             - --conf
             - spark.driver.host=$(POD_IP)
-            # Ghi event log cho History Server (compose chưa bật nên History Server bên đó luôn trống)
+            # Ghi event log cho History Server
             - --conf
             - spark.eventLog.enabled=true
             - --conf
@@ -61,6 +61,8 @@ spec:
               value: "kafka-0.kafka.streaming:9092,kafka-1.kafka.streaming:9092,kafka-2.kafka.streaming:9092"
             - name: SCHEMA_REGISTRY_URL
               value: http://schema-registry.streaming:8081
+            - name: ICEBERG_REST_URI
+              value: http://iceberg-rest:8181
           ports:
             - name: ui
               containerPort: 4040

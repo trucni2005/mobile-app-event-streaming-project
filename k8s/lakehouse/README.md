@@ -3,7 +3,7 @@
 Lakehouse lane trên k8s (minikube, chỉ để học). Namespace `lakehouse`. Cần chạy [k8s/streaming](../streaming/README.md) trước vì Spark đọc Kafka ở đó.
 
 ```
-kafka (ns streaming) → spark-streaming → Iceberg trên minio
+kafka (ns streaming) → spark-streaming → Iceberg (file trên minio, catalog ở iceberg-rest)
                                          trino → metabase
 ```
 
@@ -12,10 +12,10 @@ kafka (ns streaming) → spark-streaming → Iceberg trên minio
 | Thư mục | Resource | Ghi chú |
 |---|---|---|
 | `minio/` | StatefulSet, Service, Job | Job `minio-init` tạo bucket |
-| `iceberg-rest/` | Deployment, Service | Danh sách bảng nằm trong RAM, pod restart là mất |
+| `iceberg-rest/` | Deployment, Service | REST catalog chung cho Spark (ghi) và Trino (đọc), lưu trong DB `iceberg_catalog` của `tooling-db` |
 | `spark/` | 4 Deployment, 2 Service, PVC | master, worker ×2, driver của job streaming, history server |
 | `trino/` | Deployment, Service, ConfigMap | Catalog `iceberg` từ `iceberg.properties` |
-| `tooling-db/`, `metabase/` | StatefulSet / Deployment, Service | Metabase lưu dashboard trong `tooling-db` |
+| `tooling-db/`, `metabase/` | StatefulSet / Deployment, Service | `tooling-db` chứa DB của Metabase và của Iceberg catalog |
 
 ## Chạy
 
@@ -52,8 +52,8 @@ kubectl -n lakehouse get pods -w
 # Spark đang chạy
 kubectl -n lakehouse logs deploy/spark-streaming --tail=20
 
-# Trino
-kubectl -n lakehouse exec deploy/trino -- trino --execute "SHOW CATALOGS"
+# Bảng bronze đọc được từ Trino (sau trigger đầu tiên, khoảng 1 phút)
+kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT count(*) FROM iceberg.bronze.mobile_app_events"
 ```
 
 ## Tự thử để hiểu
@@ -69,7 +69,6 @@ kubectl -n lakehouse exec deploy/trino -- trino --execute "SHOW CATALOGS"
 
 ## Lưu ý
 
-- **Trino chưa thấy bảng do Spark tạo**: Spark dùng catalog `hadoop`, Trino dùng REST catalog.
 - **Job không sửa được sau khi tạo.** Đổi file Job hoặc secret của nó thì xoá trước: `kubectl -n lakehouse delete job minio-init`.
 - **Script init của Postgres chỉ chạy khi PVC còn trống.** Sửa `init.sql` sau đó thì phải tự chạy phần SQL mới bằng `psql`.
 - **Xoá lane**: `kubectl delete -k k8s/lakehouse` xoá luôn namespace `lakehouse` và toàn bộ PVC, tức là mất dữ liệu.

@@ -1,6 +1,8 @@
 apiVersion: apps/v1
 
-# Postgres riêng cho công cụ (Metabase lưu user, dashboard ở đây), tách khỏi Postgres của backend.
+# Postgres riêng cho công cụ, tách khỏi Postgres của backend:
+# - DB metabase (POSTGRES_DB): user, dashboard của Metabase
+# - DB iceberg_catalog (init.sql): danh sách bảng của Iceberg REST catalog
 kind: StatefulSet
 
 metadata:
@@ -31,7 +33,6 @@ spec:
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
           ports:
-            # Compose dùng 5435 để tránh trùng port trên máy host. Trong k8s mỗi pod 1 IP nên giữ 5432.
             - containerPort: 5432
           volumeMounts:
             - name: data

@@ -20,7 +20,7 @@ app = FastAPI(title="Mobile App Event Simulator", lifespan=lifespan)
 
 DB_CONFIG = {
     "host": os.getenv("PG_HOST", "localhost"),
-    "port": os.getenv("PG_PORT", "5434"),
+    "port": os.getenv("PG_PORT", "5432"),
     "dbname": os.getenv("PG_DATABASE", "postgres"),
     "user": os.getenv("PG_USER", "postgres"),
     "password": os.getenv("PG_PASSWORD", "postgres"),
