@@ -25,7 +25,7 @@ spec:
         app: kafka
     spec:
       enableServiceLinks: false
-      # cp-kafka chạy user uid 1000 (giống chown 1000:1000 trong Makefile kafka-up)
+      # cp-kafka chạy user uid 1000: fsGroup cho PVC thuộc group 1000 để broker ghi được
       securityContext:
         fsGroup: 1000
       containers:
@@ -59,7 +59,7 @@ spec:
             - name: CLUSTER_ID
               value: "0gDt4nK2qFB0RwIyKQpS7Kl5rglxiRyEmFwvGZP3ug"
             # 3 replication mỗi topic consumer_offset
-            - name: KAFKA_OFFSET_TOPIC_REPLICATION_FACTOR
+            - name: KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR
               value: "3"
             # rebalance ngay lập tức
             - name: KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS
@@ -70,12 +70,14 @@ spec:
             # từ 2 replication xác nhận có bản sao thì mới cho đọc/ghi -> nếu ko thì trả lỗi
             - name: KAFKA_MIN_INSYNC_REPLICAS
               value: "2"
-            # Xóa log segment cũ hơn 1h để không giữ dữ liệu vô thời hạn trên đĩa
+            # Giữ 24h: lakehouse tắt dưới 24h thì Spark vẫn đọc tiếp từ checkpoint.
+            # Quá 24h, offset trong checkpoint đã bị xoá -> failOnDataLoss=true làm job dừng (cố ý, không lặng lẽ mất dữ liệu).
             - name: KAFKA_LOG_RETENTION_MS
-              value: "3600000"
-            # Giới hạn thêm theo dung lượng mỗi partition (1GB) phòng khi throughput cao trong 2h
+              value: "86400000"
+            # Giới hạn theo dung lượng, tính trên MỖI partition. RF=3 với 3 broker -> mỗi broker giữ đủ 4 partition:
+            # 4 x 256MB = 1GB, vừa PVC 2Gi và còn chỗ cho topic khác.
             - name: KAFKA_LOG_RETENTION_BYTES
-              value: "1073741824"
+              value: "268435456"
             # Broker check định kỳ 1 phút để dọn log hết hạn kịp
             - name: KAFKA_LOG_RETENTION_CHECK_INTERVAL_MS
               value: "60000"

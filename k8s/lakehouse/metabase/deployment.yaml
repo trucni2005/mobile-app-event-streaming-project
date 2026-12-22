@@ -20,8 +20,8 @@ spec:
       enableServiceLinks: false
       containers:
         - name: metabase
-          image: metabase/metabase:latest
-          imagePullPolicy: IfNotPresent      # tag latest mặc định là Always
+          # Đã kèm driver Starburst để kết nối Trino
+          image: metabase/metabase:v0.65.9.4
           env:
             - name: MB_DB_TYPE
               value: postgres

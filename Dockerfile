@@ -9,7 +9,7 @@ RUN pip install -r requirements.txt
 COPY simulator/main.py .
 
 EXPOSE 8000
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
 
 # ---- spark ----
 FROM apache/spark:4.0.0-scala2.13-java17-python3-ubuntu AS spark

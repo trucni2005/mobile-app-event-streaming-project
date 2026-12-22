@@ -21,6 +21,10 @@ def run(spark, config):
     # Ghi theo tên cột: cột mới (mergeSchema) nằm cuối bảng, còn DataFrame có event_date ở cuối
     spark.conf.set("spark.sql.iceberg.check-ordering", "false")
 
+    table = config["iceberg_table"]
+    # REST catalog không tự tạo namespace khi tạo bảng (hadoop catalog thì có, vì chỉ là thư mục)
+    spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {table.rsplit('.', 1)[0]}")
+
     _input = spark.readStream \
         .format("kafka") \
         .option("kafka.bootstrap.servers", config["kafka_bootstrap_servers"]) \
@@ -65,7 +69,6 @@ def run(spark, config):
         out = reduce(lambda a, b: a.unionByName(b, allowMissingColumns=True), parts) \
             .withColumn("event_date", to_date(col("_kafka_timestamp")))
 
-        table = config["iceberg_table"]
         if not spark.catalog.tableExists(table):
             # Lần đầu: tạo bảng, partition theo event_date, cho phép schema evolution
             out.writeTo(table) \

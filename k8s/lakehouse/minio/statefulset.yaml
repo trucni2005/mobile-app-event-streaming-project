@@ -42,7 +42,7 @@ spec:
               containerPort: 9000
             - name: console
               containerPort: 9001
-          # Tương đương healthcheck trong compose: chưa ready thì Service chưa chuyển request vào pod.
+          # Chưa ready thì Service chưa chuyển request vào pod.
           readinessProbe:
             httpGet:
               path: /minio/health/ready

@@ -1,6 +1,6 @@
 apiVersion: batch/v1
 
-# Thay cho `make schema-compat` + `make register-connector`.
+# Job: đặt compatibility cho subject trên Schema Registry, rồi đăng ký connector Debezium.
 # Connector nằm trong topic connect_configs nên chỉ cần đăng ký 1 lần. Đổi config thì:
 #   kubectl -n streaming delete job register-connector   rồi apply lại
 kind: Job

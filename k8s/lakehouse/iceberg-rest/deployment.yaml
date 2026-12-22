@@ -1,6 +1,7 @@
 apiVersion: apps/v1
 
-# Danh sách bảng nằm trong SQLite in-memory (mặc định của image, giống compose): pod restart là mất.
+# Deployment: danh sách bảng (catalog) lưu trong DB iceberg_catalog của tooling-db, pod không giữ state.
+# Spark (ghi) và Trino (đọc) cùng hỏi catalog này nên thấy cùng bảng.
 kind: Deployment
 
 metadata:
@@ -20,19 +21,34 @@ spec:
       enableServiceLinks: false
       containers:
         - name: iceberg-rest
-          image: tabulario/iceberg-rest:latest
-          imagePullPolicy: IfNotPresent      # tag latest mặc định là Always
+          # Bản server Iceberg 1.6.0, image có sẵn driver JDBC của Postgres
+          image: tabulario/iceberg-rest:1.6.0
           # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
           envFrom:
             - secretRef:
                 name: minio-credentials
           # CATALOG_X__Y_Z -> property x-y.z của Iceberg catalog
           env:
+            # JdbcCatalog: mặc định của image là SQLite in-memory (pod restart là mất bảng),
+            # đổi sang Postgres. tooling-db chưa sẵn sàng thì container lỗi, k8s tự chạy lại.
+            - name: CATALOG_URI
+              value: jdbc:postgresql://tooling-db:5432/iceberg_catalog
+            # Dùng chung user của tooling-db (init.sql tạo DB iceberg_catalog bằng user này)
+            - name: CATALOG_JDBC_USER
+              valueFrom:
+                secretKeyRef:
+                  name: tooling-credentials
+                  key: POSTGRES_USER
+            - name: CATALOG_JDBC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: tooling-credentials
+                  key: POSTGRES_PASSWORD
             - name: CATALOG_WAREHOUSE
               value: s3://lakehouse/dev
             - name: CATALOG_IO__IMPL
               value: org.apache.iceberg.aws.s3.S3FileIO
-            # Không có 2 dòng này thì S3FileIO gọi thẳng AWS S3 thật thay vì MinIO (compose đang thiếu)
+            # Không có 2 dòng này thì S3FileIO gọi thẳng AWS S3 thật thay vì MinIO
             - name: CATALOG_S3_ENDPOINT
               value: http://minio:9000
             - name: CATALOG_S3_PATH__STYLE__ACCESS
