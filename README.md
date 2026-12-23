@@ -22,7 +22,7 @@ flowchart TB
 
     subgraph LH["LAKEHOUSE LANE"]
         SPB["Spark Streaming"]
-        BR[("Iceberg bronze<br/>mobile_app_events")]
+        BR[("Iceberg bronze trên S3 + Glue<br/>mobile_app_events")]
         TR["Trino"]
         MB["Metabase"]
         SPB --> BR -.-> TR --> MB
@@ -41,8 +41,8 @@ flowchart TB
 | Streaming | kconnect | Debezium: CDC từ Postgres → Kafka (Avro) |
 | Streaming | kafka-0/1/2, schema-registry, kafka-ui | Kafka KRaft 3 broker, lưu Avro schema, UI |
 | Lakehouse | spark-master, spark-worker (x2), spark-streaming, spark-history-server | Chạy job streaming ([spark/](spark/)) |
-| Lakehouse | minio, iceberg-rest | Object storage + Iceberg REST catalog (Spark và Trino dùng chung) |
-| Lakehouse | trino, tooling-db, metabase | Query SQL + dashboard. `tooling-db` lưu DB của Metabase và Iceberg catalog |
+| Lakehouse (AWS) | S3, Glue Data Catalog | Lưu bảng Iceberg + checkpoint, danh sách bảng. Dựng bằng Terraform ([infra/](infra/README.md)) |
+| Lakehouse | trino, tooling-db, metabase | Query SQL + dashboard |
 
 ## Đổi schema (Postgres → bronze)
 

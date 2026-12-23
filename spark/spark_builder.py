@@ -9,8 +9,11 @@ CONFIG_JOBS = [
 ]
 
 
-def create_spark_session(app_name: str, iceberg_catalog: str, iceberg_rest_uri: str) -> SparkSession:
+def create_spark_session(app_name: str, iceberg_catalog: str, iceberg_warehouse: str) -> SparkSession:
     catalog = f"spark.sql.catalog.{iceberg_catalog}"
+    access_key = os.getenv("AWS_ACCESS_KEY_ID")
+    secret_key = os.getenv("AWS_SECRET_ACCESS_KEY")
+    region = os.getenv("AWS_REGION")
     return (
         SparkSession.builder
         .appName(app_name)
@@ -19,17 +22,18 @@ def create_spark_session(app_name: str, iceberg_catalog: str, iceberg_rest_uri: 
         .config("spark.executor.extraClassPath", "/opt/spark/jars/*")
         .config("spark.sql.extensions", "org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions")
         .config(catalog, "org.apache.iceberg.spark.SparkCatalog")
-        # REST catalog: Spark và Trino cùng hỏi 1 catalog nên thấy cùng bảng
-        .config(f"{catalog}.type", "rest")
-        .config(f"{catalog}.uri", iceberg_rest_uri)
-        # Catalog trả location dạng s3://, đọc/ghi qua S3A (cấu hình fs.s3a.* bên dưới)
-        .config(f"{catalog}.io-impl", "org.apache.iceberg.hadoop.HadoopFileIO")
-        .config("spark.hadoop.fs.s3.impl", "org.apache.hadoop.fs.s3a.S3AFileSystem")
-        .config("spark.hadoop.fs.s3a.endpoint", os.getenv("S3_ENDPOINT", "http://minio:9000"))
-        .config("spark.hadoop.fs.s3a.access.key", os.getenv("AWS_ACCESS_KEY_ID"))
-        .config("spark.hadoop.fs.s3a.secret.key", os.getenv("AWS_SECRET_ACCESS_KEY"))
-        .config("spark.hadoop.fs.s3a.path.style.access", "true")
-        .config("spark.hadoop.fs.s3a.connection.ssl.enabled", "false")
+        # Glue catalog: Spark và Trino cùng hỏi 1 catalog nên thấy cùng bảng
+        .config(f"{catalog}.type", "glue")
+        .config(f"{catalog}.warehouse", iceberg_warehouse)
+        .config(f"{catalog}.client.region", region)
+        # Bảng Iceberg đọc/ghi qua S3FileIO, chạy cả trên executor (pod worker không có env AWS_*)
+        # -> key truyền qua property của catalog, Iceberg gửi kèm FileIO xuống executor
+        .config(f"{catalog}.s3.access-key-id", access_key)
+        .config(f"{catalog}.s3.secret-access-key", secret_key)
+        # Checkpoint của Structured Streaming đi qua Hadoop FS (s3a://)
+        .config("spark.hadoop.fs.s3a.endpoint.region", region)
+        .config("spark.hadoop.fs.s3a.access.key", access_key)
+        .config("spark.hadoop.fs.s3a.secret.key", secret_key)
         .config("spark.hadoop.fs.s3a.aws.credentials.provider", "org.apache.hadoop.fs.s3a.SimpleAWSCredentialsProvider")
         .getOrCreate()
     )
@@ -50,9 +54,11 @@ def main():
     )
     schema_registry_url = os.getenv("SCHEMA_REGISTRY_URL", "http://schema-registry.streaming:8081")
     iceberg_catalog = os.getenv("ICEBERG_CATALOG", "catalog")
-    iceberg_rest_uri = os.getenv("ICEBERG_REST_URI", "http://iceberg-rest:8181")
+    # Bucket do Terraform tạo (infra/), tên có account id nên không có default
+    bucket = os.environ["LAKEHOUSE_BUCKET"]
+    iceberg_warehouse = os.getenv("ICEBERG_WAREHOUSE", f"s3://{bucket}/{env}")
 
-    spark = create_spark_session("StreamingJobs", iceberg_catalog, iceberg_rest_uri)
+    spark = create_spark_session("StreamingJobs", iceberg_catalog, iceberg_warehouse)
 
     for job_key in CONFIG_JOBS:
         layer, job = job_key.split(".", 1)
@@ -62,7 +68,7 @@ def main():
         config["schema_registry_url"] = schema_registry_url
         config["iceberg_table"] = f"{iceberg_catalog}.{layer}.{config['table']}"
         config["checkpoint_location"] = os.getenv(
-            "CHECKPOINT_LOCATION", f"s3a://data/checkpoints/{env}/{layer}/{job}"
+            "CHECKPOINT_LOCATION", f"s3a://{bucket}/checkpoints/{env}/{layer}/{job}"
         )
         module.run(spark, config)
 

@@ -19,9 +19,12 @@ spec:
         app: spark-worker
     spec:
       enableServiceLinks: false
+      # Package trên GHCR là private, cần secret để pull (tạo bằng `make ghcr-pull-secret`)
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: spark-worker
-          image: spark:dev
+          image: ghcr.io/trucni2005/spark:0.1.0
           imagePullPolicy: IfNotPresent
           command:
             - /opt/spark/bin/spark-class

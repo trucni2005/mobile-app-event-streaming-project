@@ -2,7 +2,7 @@ apiVersion: apps/v1
 
 # Driver của job streaming: pod chạy spark-submit, executor chạy trên spark-worker.
 # Dùng Deployment chứ không dùng Job: streaming chạy 24/7, driver chết thì k8s chạy lại từ checkpoint.
-# Code nằm trong image (COPY spark /app): sửa code thì build và load lại spark:dev.
+# Code nằm trong image (COPY spark /app): sửa code thì `make spark-submit TAG=<tag mới>`.
 # Topic CDC chưa có (chưa đăng ký connector) thì job lỗi và restart tới khi có topic.
 kind: Deployment
 
@@ -25,9 +25,12 @@ spec:
         app: spark-streaming
     spec:
       enableServiceLinks: false
+      # Package trên GHCR là private, cần secret để pull (tạo bằng `make ghcr-pull-secret`)
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: driver
-          image: spark:dev
+          image: ghcr.io/trucni2005/spark:0.1.0
           imagePullPolicy: IfNotPresent
           command:
             - /opt/spark/bin/spark-submit
@@ -42,10 +45,10 @@ spec:
             - --conf
             - spark.eventLog.dir=file:/data/spark-events
             - /app/spark_builder.py
-          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, LAKEHOUSE_BUCKET
           envFrom:
             - secretRef:
-                name: minio-credentials
+                name: aws-credentials
           env:
             # Downward API: lấy thông tin của chính pod đưa vào env
             - name: POD_IP
@@ -54,15 +57,11 @@ spec:
                   fieldPath: status.podIP
             - name: ENV
               value: dev
-            - name: S3_ENDPOINT
-              value: http://minio:9000
             # Kafka, Schema Registry ở namespace streaming: gọi bằng <service>.<namespace>
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-0.kafka.streaming:9092,kafka-1.kafka.streaming:9092,kafka-2.kafka.streaming:9092"
             - name: SCHEMA_REGISTRY_URL
               value: http://schema-registry.streaming:8081
-            - name: ICEBERG_REST_URI
-              value: http://iceberg-rest:8181
           ports:
             - name: ui
               containerPort: 4040
