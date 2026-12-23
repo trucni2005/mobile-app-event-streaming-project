@@ -16,7 +16,7 @@ make tf-init
 make tf-plan                   # đọc kỹ trước khi apply
 make tf-apply
 make aws-secrets               # ghi k8s/lakehouse/secrets/aws.env
-make build && make lakehouse-up
+make spark-push TAG=0.1.0 && make ghcr-pull-secret && make lakehouse-up
 ```
 
 Học xong: `make tf-destroy` (xoá luôn dữ liệu trong bucket).

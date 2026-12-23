@@ -23,7 +23,7 @@ Lane khác gọi vào bằng `<service>.streaming`, vd `kafka-0.kafka.streaming:
 cp -r k8s/streaming/secrets.example k8s/streaming/secrets   # rồi sửa password
 
 # 2. Image tự build
-docker build -t kconnect:dev --target kconnect . && minikube image load kconnect:dev
+make kconnect-push TAG=0.1.0 && make ghcr-pull-secret
 
 # 3. Apply
 kubectl apply -k k8s/streaming

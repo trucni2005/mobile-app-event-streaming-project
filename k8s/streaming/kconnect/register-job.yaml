@@ -16,9 +16,11 @@ spec:
     spec:
       restartPolicy: OnFailure
       enableServiceLinks: false
+      imagePullSecrets:
+        - name: ghcr-pull
       containers:
         - name: register
-          image: kconnect:dev            # dùng lại vì đã có sẵn curl
+          image: ghcr.io/trucni2005/kconnect:0.1.0   # dùng lại vì đã có sẵn curl
           imagePullPolicy: IfNotPresent
           # PG_DEBEZIUM_USER, PG_DEBEZIUM_PASSWORD. Secret không dùng chung giữa các namespace
           # nên phải có bản riêng ở đây, giá trị khớp với k8s/backend/secrets/debezium.env.

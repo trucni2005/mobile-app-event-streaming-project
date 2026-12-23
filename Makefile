@@ -1,6 +1,6 @@
 -include .env
 
-.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down build spark-submit ps logs restart connector-status simulator-push ghcr-pull-secret tf-init tf-plan tf-apply tf-destroy aws-secrets
+.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down spark-submit ps logs restart connector-status simulator-push kconnect-push spark-push ghcr-pull-secret tf-init tf-plan tf-apply tf-destroy aws-secrets
 
 BE     = kubectl -n backend
 STREAM = kubectl -n streaming
@@ -31,11 +31,11 @@ lakehouse-up:
 lakehouse-down:
 	$(LAKE) scale deploy,sts --all --replicas=0
 
-# Code Spark nằm trong image: build lại, nạp vào minikube rồi chạy lại driver
-spark-submit:
-	docker build -t spark:dev --target spark .
-	minikube image load spark:dev
-	$(LAKE) rollout restart deploy/spark-streaming
+# Code Spark nằm trong image: push tag mới lên GHCR, đổi tag trong manifest spark rồi apply lại
+# Vd: make spark-submit TAG=0.1.1
+spark-submit: spark-push
+	sed -i 's#$(SPARK_IMAGE):[^ ]*#$(SPARK_IMAGE):$(TAG)#' k8s/lakehouse/spark/*-deployment.yaml
+	kubectl apply -k k8s/lakehouse
 
 # ---------- AWS (TERRAFORM) ----------
 # S3 + Glue cho lakehouse lane. Cần credentials AWS trên máy trước (aws login / aws configure).
@@ -68,13 +68,6 @@ aws-secrets:
 # ---------- CẢ 3 LANE ----------
 down: lakehouse-down streaming-down backend-down
 
-# Image tự build, cần nạp lại mỗi khi tạo mới cluster minikube (simulator pull từ GHCR)
-build:
-	docker build -t kconnect:dev --target kconnect .
-	docker build -t spark:dev --target spark .
-	minikube image load kconnect:dev
-	minikube image load spark:dev
-
 ps:
 	@$(BE) get pods
 	@$(STREAM) get pods
@@ -92,7 +85,7 @@ restart:
 	@test -n "$(SERVICE)" || (echo "Thiếu SERVICE, vd: make restart SERVICE=trino" && exit 1)
 	kubectl -n $(NS) delete pod -l app=$(SERVICE)
 
-# ---------- IMAGE SIMULATOR (GHCR) ----------
+# ---------- IMAGE GHCR (simulator, kconnect, spark) ----------
 # Build + push image simulator lên GHCR: make simulator-push TAG=0.1.0
 SIMULATOR_IMAGE = ghcr.io/$(GHCR_USER)/simulator
 
@@ -102,11 +95,32 @@ simulator-push:
 	docker build -t $(SIMULATOR_IMAGE):$(TAG) --target simulator .
 	docker push $(SIMULATOR_IMAGE):$(TAG)
 
+# Build + push image kconnect lên GHCR: make kconnect-push TAG=0.1.0
+KCONNECT_IMAGE = ghcr.io/$(GHCR_USER)/kconnect
+
+kconnect-push:
+	@test -n "$(TAG)" || (echo "Thiếu TAG, vd: make kconnect-push TAG=0.1.0" && exit 1)
+	@printf '%s' "$(GHCR_PUSH_TOKEN)" | docker login ghcr.io -u $(GHCR_USER) --password-stdin
+	docker build -t $(KCONNECT_IMAGE):$(TAG) --target kconnect .
+	docker push $(KCONNECT_IMAGE):$(TAG)
+
+# Build + push image spark lên GHCR: make spark-push TAG=0.1.0
+SPARK_IMAGE = ghcr.io/$(GHCR_USER)/spark
+
+spark-push:
+	@test -n "$(TAG)" || (echo "Thiếu TAG, vd: make spark-push TAG=0.1.0" && exit 1)
+	@printf '%s' "$(GHCR_PUSH_TOKEN)" | docker login ghcr.io -u $(GHCR_USER) --password-stdin
+	docker build -t $(SPARK_IMAGE):$(TAG) --target spark .
+	docker push $(SPARK_IMAGE):$(TAG)
+
 # imagePullSecret cho k8s pull image từ GHCR (token chỉ cần read:packages)
 # dry-run | apply: chạy lại nhiều lần không lỗi "already exists", đổi token thì cập nhật
+# Secret không dùng chung giữa namespace: tạo ở backend (simulator), streaming (kconnect), lakehouse (spark)
 ghcr-pull-secret:
-	@kubectl -n backend create secret docker-registry ghcr-pull \
-		--docker-server=ghcr.io \
-		--docker-username=$(GHCR_USER) \
-		--docker-password="$(GHCR_PULL_TOKEN)" \
-		--dry-run=client -o yaml | kubectl apply -f -
+	@for ns in backend streaming lakehouse; do \
+		kubectl -n $$ns create secret docker-registry ghcr-pull \
+			--docker-server=ghcr.io \
+			--docker-username=$(GHCR_USER) \
+			--docker-password="$(GHCR_PULL_TOKEN)" \
+			--dry-run=client -o yaml | kubectl apply -f - ; \
+	done
