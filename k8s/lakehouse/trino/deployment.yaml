@@ -21,10 +21,10 @@ spec:
       containers:
         - name: trino
           image: trinodb/trino:484
-          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY cho ${ENV:...} trong iceberg.properties
+          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION cho ${ENV:...} trong iceberg.properties
           envFrom:
             - secretRef:
-                name: minio-credentials
+                name: aws-credentials
           ports:
             - name: http
               containerPort: 8080

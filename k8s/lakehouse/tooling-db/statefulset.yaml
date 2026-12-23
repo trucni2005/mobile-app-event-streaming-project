@@ -1,8 +1,6 @@
 apiVersion: apps/v1
 
-# Postgres riêng cho công cụ, tách khỏi Postgres của backend:
-# - DB metabase (POSTGRES_DB): user, dashboard của Metabase
-# - DB iceberg_catalog (init.sql): danh sách bảng của Iceberg REST catalog
+# Postgres riêng cho công cụ (Metabase lưu user, dashboard ở đây), tách khỏi Postgres của backend.
 kind: StatefulSet
 
 metadata:

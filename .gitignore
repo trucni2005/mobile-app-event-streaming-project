@@ -6,3 +6,8 @@ __pycache__/
 *-volumes/
 CLAUDE.md
 .claude
+# Terraform (infra/): state chứa secret key của IAM user
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars

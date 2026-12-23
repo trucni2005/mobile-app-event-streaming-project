@@ -1,9 +1,9 @@
 # k8s/lakehouse
 
-Lakehouse lane trên k8s (minikube, chỉ để học). Namespace `lakehouse`. Cần chạy [k8s/streaming](../streaming/README.md) trước vì Spark đọc Kafka ở đó.
+Lakehouse lane trên k8s (minikube, chỉ để học). Namespace `lakehouse`. Cần chạy [k8s/streaming](../streaming/README.md) trước vì Spark đọc Kafka ở đó. Storage nằm trên AWS (S3 + Glue), dựng bằng Terraform ở [infra/](../../infra/README.md).
 
 ```
-kafka (ns streaming) → spark-streaming → Iceberg (file trên minio, catalog ở iceberg-rest)
+kafka (ns streaming) → spark-streaming → Iceberg trên S3, danh sách bảng trong Glue
                                          trino → metabase
 ```
 
@@ -11,11 +11,9 @@ kafka (ns streaming) → spark-streaming → Iceberg (file trên minio, catalog 
 
 | Thư mục | Resource | Ghi chú |
 |---|---|---|
-| `minio/` | StatefulSet, Service, Job | Job `minio-init` tạo bucket |
-| `iceberg-rest/` | Deployment, Service | REST catalog chung cho Spark (ghi) và Trino (đọc), lưu trong DB `iceberg_catalog` của `tooling-db` |
 | `spark/` | 4 Deployment, 2 Service, PVC | master, worker ×2, driver của job streaming, history server |
-| `trino/` | Deployment, Service, ConfigMap | Catalog `iceberg` từ `iceberg.properties` |
-| `tooling-db/`, `metabase/` | StatefulSet / Deployment, Service | `tooling-db` chứa DB của Metabase và của Iceberg catalog |
+| `trino/` | Deployment, Service, ConfigMap | Catalog `iceberg` (Glue) từ `iceberg.properties` |
+| `tooling-db/`, `metabase/` | StatefulSet / Deployment, Service | Metabase lưu dashboard trong `tooling-db` |
 
 ## Chạy
 
@@ -24,7 +22,8 @@ kafka (ns streaming) → spark-streaming → Iceberg (file trên minio, catalog 
 minikube config set memory 13g
 
 # 2. Secret
-cp -r k8s/lakehouse/secrets.example k8s/lakehouse/secrets   # rồi sửa password, MinIO cần tối thiểu 8 ký tự
+cp -r k8s/lakehouse/secrets.example k8s/lakehouse/secrets   # rồi sửa password trong tooling.env
+make tf-apply && make aws-secrets                           # aws.env lấy từ output Terraform, xem infra/
 
 # 3. Image tự build
 docker build -t spark:dev --target spark . && minikube image load spark:dev
@@ -40,7 +39,6 @@ kubectl -n lakehouse get pods -w
 
 | UI | Lệnh | Địa chỉ |
 |---|---|---|
-| MinIO | `kubectl -n lakehouse port-forward svc/minio 9001:9001` | http://localhost:9001 |
 | Spark master | `kubectl -n lakehouse port-forward svc/spark-master 7070:8080` | http://localhost:7070 |
 | Spark History | `kubectl -n lakehouse port-forward svc/spark-history-server 18080:18080` | http://localhost:18080 |
 | Trino | `kubectl -n lakehouse port-forward svc/trino 8050:8080` | http://localhost:8050 |
@@ -69,6 +67,7 @@ kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT count(*) FROM 
 
 ## Lưu ý
 
-- **Job không sửa được sau khi tạo.** Đổi file Job hoặc secret của nó thì xoá trước: `kubectl -n lakehouse delete job minio-init`.
+- **Spark và Trino dùng chung Glue catalog**: bảng Spark tạo thì Trino thấy ngay.
+- **Pod worker không có env `AWS_*`**: key của S3FileIO truyền qua property catalog trong [spark_builder.py](../../spark/spark_builder.py), Iceberg gửi kèm xuống executor.
 - **Script init của Postgres chỉ chạy khi PVC còn trống.** Sửa `init.sql` sau đó thì phải tự chạy phần SQL mới bằng `psql`.
-- **Xoá lane**: `kubectl delete -k k8s/lakehouse` xoá luôn namespace `lakehouse` và toàn bộ PVC, tức là mất dữ liệu.
+- **Xoá lane**: `kubectl delete -k k8s/lakehouse` xoá namespace `lakehouse` và PVC (Metabase, Spark event log). Dữ liệu bảng nằm trên S3, chỉ mất khi `make tf-destroy`.

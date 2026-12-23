@@ -1,6 +1,6 @@
 -include .env
 
-.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down build spark-submit ps logs restart connector-status simulator-push ghcr-pull-secret
+.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down build spark-submit ps logs restart connector-status simulator-push ghcr-pull-secret tf-init tf-plan tf-apply tf-destroy aws-secrets
 
 BE     = kubectl -n backend
 STREAM = kubectl -n streaming
@@ -36,6 +36,34 @@ spark-submit:
 	docker build -t spark:dev --target spark .
 	minikube image load spark:dev
 	$(LAKE) rollout restart deploy/spark-streaming
+
+# ---------- AWS (TERRAFORM) ----------
+# S3 + Glue cho lakehouse lane. Cần credentials AWS trên máy trước (aws login / aws configure).
+TF = terraform -chdir=infra
+
+tf-init:
+	$(TF) init
+
+tf-plan:
+	$(TF) plan
+
+tf-apply:
+	$(TF) apply
+
+# Xoá bucket (kể cả dữ liệu), Glue database, IAM user
+tf-destroy:
+	$(TF) destroy
+
+# Ghi access key từ output Terraform vào secret của lakehouse lane, rồi make lakehouse-up
+aws-secrets:
+	@mkdir -p k8s/lakehouse/secrets
+	@umask 077 && { \
+		echo "AWS_ACCESS_KEY_ID=$$($(TF) output -raw access_key_id)"; \
+		echo "AWS_SECRET_ACCESS_KEY=$$($(TF) output -raw secret_access_key)"; \
+		echo "AWS_REGION=$$($(TF) output -raw region)"; \
+		echo "LAKEHOUSE_BUCKET=$$($(TF) output -raw bucket)"; \
+	} > k8s/lakehouse/secrets/aws.env
+	@echo "Đã ghi k8s/lakehouse/secrets/aws.env"
 
 # ---------- CẢ 3 LANE ----------
 down: lakehouse-down streaming-down backend-down

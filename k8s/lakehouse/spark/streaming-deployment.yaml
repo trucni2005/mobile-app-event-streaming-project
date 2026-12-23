@@ -42,10 +42,10 @@ spec:
             - --conf
             - spark.eventLog.dir=file:/data/spark-events
             - /app/spark_builder.py
-          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY
+          # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, AWS_REGION, LAKEHOUSE_BUCKET
           envFrom:
             - secretRef:
-                name: minio-credentials
+                name: aws-credentials
           env:
             # Downward API: lấy thông tin của chính pod đưa vào env
             - name: POD_IP
@@ -54,15 +54,11 @@ spec:
                   fieldPath: status.podIP
             - name: ENV
               value: dev
-            - name: S3_ENDPOINT
-              value: http://minio:9000
             # Kafka, Schema Registry ở namespace streaming: gọi bằng <service>.<namespace>
             - name: KAFKA_BOOTSTRAP_SERVERS
               value: "kafka-0.kafka.streaming:9092,kafka-1.kafka.streaming:9092,kafka-2.kafka.streaming:9092"
             - name: SCHEMA_REGISTRY_URL
               value: http://schema-registry.streaming:8081
-            - name: ICEBERG_REST_URI
-              value: http://iceberg-rest:8181
           ports:
             - name: ui
               containerPort: 4040
