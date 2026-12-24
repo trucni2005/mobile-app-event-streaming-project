@@ -1,22 +1,22 @@
 import asyncio
+import json
 import os
 import random
 import string
-from contextlib import asynccontextmanager
+import uuid
+from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 
 import psycopg2
+from confluent_kafka import Producer
+from confluent_kafka.schema_registry import SchemaRegistryClient
+from confluent_kafka.schema_registry.avro import AvroSerializer
+from confluent_kafka.serialization import MessageField, SerializationContext
 from fastapi import FastAPI
 
-
-@asynccontextmanager
-async def lifespan(_: FastAPI):
-    task = asyncio.create_task(event_loop())
-    yield
-    task.cancel()
-
-
-app = FastAPI(title="Mobile App Event Simulator", lifespan=lifespan)
+# 2 luồng theo bản chất dữ liệu:
+# - Log (install, ad_revenue): ghi 1 lần, backend không đọc lại -> gửi thẳng Kafka
+# - Subscription: trạng thái backend cần (còn premium không?) -> Postgres là nguồn sự thật, Debezium CDC ra Kafka
 
 DB_CONFIG = {
     "host": os.getenv("PG_HOST", "localhost"),
@@ -25,6 +25,10 @@ DB_CONFIG = {
     "user": os.getenv("PG_USER", "postgres"),
     "password": os.getenv("PG_PASSWORD", "postgres"),
 }
+
+KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092")
+SCHEMA_REGISTRY_URL = os.getenv("SCHEMA_REGISTRY_URL", "http://localhost:8081")
+KAFKA_EVENT_TOPIC = os.getenv("KAFKA_EVENT_TOPIC", "mobile-app.event")
 
 NETWORKS = ["Facebook", "Google Ads", "TikTok", "AppLovin", "Unity Ads"]
 CAMPAIGNS = ["campaign_a", "campaign_b", "campaign_c", "campaign_d"]
@@ -56,13 +60,88 @@ COUNTRY_SUBDIVISIONS = ["01", "02", "03", "04", "05"]
 CITIES = ["Ho Chi Minh City", "Hanoi", "Singapore", "Tokyo", "Bangkok", "New York"]
 TIMEZONES = ["Asia/Ho_Chi_Minh", "Asia/Singapore", "Asia/Tokyo", "Asia/Bangkok", "America/New_York"]
 AD_MEDIATION_PLATFORMS = ["AdMob", "MAX", "LevelPlay", "TopOn"]
-SUBSCRIPTION_EVENT_TYPES = ["started", "renewed", "cancelled", "expired"]
 SUBSCRIPTION_SALES_REGIONS = ["US", "VN", "SG", "JP", "TH"]
-SUBSCRIPTION_PRODUCT_IDS = ["sub_monthly", "sub_yearly", "sub_weekly"]
+SUBSCRIPTION_PRODUCTS = {
+    "sub_weekly": {"period_days": 7, "price": 2.99},
+    "sub_monthly": {"period_days": 30, "price": 9.99},
+    "sub_yearly": {"period_days": 365, "price": 59.99},
+}
+
+# Thời gian của subscription bị nén: 1 ngày = 8 giây, gói tuần renew sau ~1 phút
+SIM_SECONDS_PER_DAY = 8
+BILLING_RETRY_DAYS = 7         # store thử trừ tiền lại trong 7 ngày rồi mới cho hết hạn
+SUBSCRIBE_RATE = 0.1           # tỉ lệ user mua gói sau khi cài app
+BILLING_FAIL_RATE = 0.15       # tỉ lệ trừ tiền lỗi khi tới kỳ renew
+CANCEL_RATE = 0.2              # mỗi vòng: xác suất 1 user tắt auto-renew
+RECOVER_RATE = 0.3             # mỗi vòng: xác suất 1 gói đang billing_retry trừ tiền lại thành công
+
+# ---------- Avro schema của log event: contract giữa app (producer) và data team ----------
+# Subject mobile-app.event-value giữ compatibility mặc định BACKWARD: đổi schema phá vỡ consumer thì bị từ chối
+TIMESTAMP = {"type": "long", "logicalType": "timestamp-millis"}
+EVENT_STRING_FIELDS = [
+    "app_token", "store_id", "app_name", "app_version", "platform", "environment", "sdk_version",
+    "os_name", "os_version", "device_type", "device_model", "language", "country", "country_subdivision",
+    "city", "timezone", "adid", "gps_adid", "idfa", "idfv", "tracker", "tracker_name", "network_name",
+    "campaign_name", "adgroup_name", "creative_name", "event", "event_name", "currency", "reporting_currency",
+    "ad_mediation_platform", "ad_revenue_network", "ad_revenue_placement", "ad_revenue_unit",
+]
+EVENT_DOUBLE_FIELDS = ["revenue_float", "reporting_revenue", "ad_impressions_count"]
+EVENT_TIMESTAMP_FIELDS = ["installed_at", "click_time", "impression_time", "engagement_time"]
+EVENT_BOOLEAN_FIELDS = ["impression_based", "is_organic"]
+
+
+def nullable(name, avro_type):
+    return {"name": name, "type": ["null", avro_type], "default": None}
+
+
+EVENT_SCHEMA = {
+    "type": "record",
+    "name": "Event",
+    "namespace": "mobile_app",
+    "fields": [
+        {"name": "event_id", "type": "string"},     # uuid do client sinh: khoá dedup ở silver
+        {"name": "activity_kind", "type": "string"},
+        {"name": "created_at", "type": TIMESTAMP},  # thời điểm event xảy ra trên thiết bị
+        *[nullable(f, "string") for f in EVENT_STRING_FIELDS],
+        *[nullable(f, "double") for f in EVENT_DOUBLE_FIELDS],
+        *[nullable(f, TIMESTAMP) for f in EVENT_TIMESTAMP_FIELDS],
+        *[nullable(f, "boolean") for f in EVENT_BOOLEAN_FIELDS],
+    ],
+}
+
+producer = Producer({
+    "bootstrap.servers": KAFKA_BOOTSTRAP_SERVERS,
+    "acks": "all",                 # đủ min.insync.replicas (2) ghi xong mới coi là gửi thành công
+    "enable.idempotence": True,    # producer retry không sinh message trùng trong Kafka
+})
+# Lần đầu serialize thì đăng ký schema lên Schema Registry, sau đó dùng schema id đã cache
+event_serializer = AvroSerializer(SchemaRegistryClient({"url": SCHEMA_REGISTRY_URL}), json.dumps(EVENT_SCHEMA))
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(event_loop())
+    yield
+    task.cancel()
+    producer.flush(10)  # gửi nốt event còn trong buffer trước khi tắt
+
+
+app = FastAPI(title="Mobile App Event Simulator", lifespan=lifespan)
 
 
 def get_connection():
     return psycopg2.connect(**DB_CONFIG)
+
+
+@contextmanager
+def transaction():
+    conn = get_connection()
+    try:
+        with conn:  # thoát block thì commit, lỗi thì rollback
+            with conn.cursor() as cur:
+                yield cur
+    finally:
+        conn.close()
 
 
 def random_id_string(prefix: str, length: int = 8) -> str:
@@ -72,6 +151,10 @@ def random_id_string(prefix: str, length: int = 8) -> str:
 
 def random_timestamp_before(dt, max_days_before=30):
     return dt - timedelta(seconds=random.uniform(0, max_days_before * 86400))
+
+
+def sim_days(days):
+    return timedelta(seconds=days * SIM_SECONDS_PER_DAY)
 
 
 def random_tracker_attrs():
@@ -102,53 +185,37 @@ def random_tracker_attrs():
     }
 
 
-EVENT_COLUMNS = [
-    "activity_kind", "app_token", "store_id", "app_name", "app_version",
-    "platform", "environment", "sdk_version", "os_name", "os_version", "device_type",
-    "device_model", "language", "country", "country_subdivision", "city", "timezone",
-    "adid", "gps_adid", "idfa", "idfv", "tracker", "tracker_name", "network_name",
-    "campaign_name", "adgroup_name", "creative_name", "event", "event_name",
-    "revenue_float", "currency", "reporting_revenue", "reporting_currency",
-    "ad_impressions_count", "ad_mediation_platform", "ad_revenue_network",
-    "ad_revenue_placement", "ad_revenue_unit", "subscription_event_type",
-    "subscription_purchased_at", "subscription_expiration_time", "subscription_cancelled_at",
-    "subscription_transaction_id", "subscription_original_transaction_id",
-    "subscription_product_id", "subscription_sales_region", "reporting_cost",
-    "installed_at", "click_time", "impression_time", "engagement_time",
-    "impression_based", "is_organic",
-]
+# ---------- Luồng 1: log event -> Kafka ----------
+
+def on_delivery(err, msg):
+    if err is not None:
+        print(f"delivery failed: {err}")
 
 
-def insert_event(cur, activity_kind, attrs, adid, extra=None):
-    row = {column: None for column in EVENT_COLUMNS}
-    row.update({
+def send_event(activity_kind, attrs, adid, extra):
+    event = {
+        "event_id": str(uuid.uuid4()),
         "activity_kind": activity_kind,
+        "created_at": datetime.now(timezone.utc),
         "adid": adid,
         "gps_adid": adid,
         "tracker": attrs["tracker_name"],
         **attrs,
-    })
-    if extra:
-        row.update(extra)
-
-    columns_sql = ", ".join(EVENT_COLUMNS)
-    placeholders_sql = ", ".join(f"%({column})s" for column in EVENT_COLUMNS)
-    cur.execute(
-        f"""
-        INSERT INTO mobile_app.event
-            (created_at, {columns_sql})
-        VALUES
-            (NOW(), {placeholders_sql})
-        RETURNING id
-        """,
-        row,
+        **extra,
+    }
+    producer.produce(
+        KAFKA_EVENT_TOPIC,
+        key=adid,  # cùng thiết bị -> cùng partition -> giữ thứ tự event của 1 user
+        value=event_serializer(event, SerializationContext(KAFKA_EVENT_TOPIC, MessageField.VALUE)),
+        on_delivery=on_delivery,
     )
-    return cur.fetchone()[0]
+    producer.poll(0)  # chạy callback của các message đã gửi xong, không chờ
+    return event["event_id"]
 
 
-def insert_install(cur, attrs, adid):
+def send_install(attrs, adid):
     now = datetime.now(timezone.utc)
-    return insert_event(cur, "install", attrs, adid, extra={
+    return send_event("install", attrs, adid, extra={
         "event": "install",
         "event_name": "Install",
         "installed_at": now,
@@ -162,79 +229,163 @@ def insert_install(cur, attrs, adid):
     })
 
 
-def insert_ad_revenue(cur, attrs, adid):
+def send_ad_revenue(attrs, adid):
     revenue = round(random.uniform(0.0001, 0.1), 6)
     currency = random.choice(CURRENCIES)
-    impressions = round(random.uniform(1, 50), 6)
-    ad_revenue_network = random.choice(AD_REVENUE_NETWORKS)
-    ad_revenue_placement = random.choice(AD_REVENUE_PLACEMENTS)
-    ad_revenue_unit = random.choice(AD_REVENUE_UNITS)
-    row_id = insert_event(cur, "ad_revenue", attrs, adid, extra={
+    event_id = send_event("ad_revenue", attrs, adid, extra={
         "event": "ad_revenue",
         "event_name": "Ad Revenue",
         "revenue_float": revenue,
         "currency": currency,
         "reporting_revenue": revenue,
         "reporting_currency": currency,
-        "ad_impressions_count": impressions,
+        "ad_impressions_count": round(random.uniform(1, 50), 6),
         "ad_mediation_platform": random.choice(AD_MEDIATION_PLATFORMS),
-        "ad_revenue_network": ad_revenue_network,
-        "ad_revenue_placement": ad_revenue_placement,
-        "ad_revenue_unit": ad_revenue_unit,
+        "ad_revenue_network": random.choice(AD_REVENUE_NETWORKS),
+        "ad_revenue_placement": random.choice(AD_REVENUE_PLACEMENTS),
+        "ad_revenue_unit": random.choice(AD_REVENUE_UNITS),
     })
-    return {"id": row_id, "adid": adid, "reporting_revenue": revenue, "reporting_currency": currency}
+    return {"event_id": event_id, "adid": adid, "reporting_revenue": revenue, "reporting_currency": currency}
 
+
+# ---------- Luồng 2: subscription -> Postgres (Debezium CDC ra Kafka) ----------
 
 def insert_subscription(cur, attrs, adid):
     now = datetime.now(timezone.utc)
-    purchased_at = random_timestamp_before(now, max_days_before=180)
-    revenue = round(random.uniform(0.99, 99.99), 6)
-    currency = random.choice(CURRENCIES)
-    subscription_event_type = random.choice(SUBSCRIPTION_EVENT_TYPES)
-    row_id = insert_event(cur, "subscription", attrs, adid, extra={
-        "event": "subscription",
-        "event_name": "Subscription",
-        "reporting_revenue": revenue,
-        "reporting_currency": currency,
-        "reporting_cost": round(revenue * random.uniform(0.1, 0.3), 6),
-        "subscription_event_type": subscription_event_type,
-        "subscription_purchased_at": purchased_at,
-        "subscription_expiration_time": purchased_at + timedelta(days=30),
-        "subscription_cancelled_at": now if subscription_event_type == "cancelled" else None,
-        "subscription_transaction_id": random_id_string("txn", 12),
-        "subscription_original_transaction_id": random_id_string("otxn", 12),
-        "subscription_product_id": random.choice(SUBSCRIPTION_PRODUCT_IDS),
-        "subscription_sales_region": random.choice(SUBSCRIPTION_SALES_REGIONS),
-    })
-    return {"id": row_id, "adid": adid, "reporting_revenue": revenue, "reporting_currency": currency}
+    product_id = random.choice(list(SUBSCRIPTION_PRODUCTS))
+    product = SUBSCRIPTION_PRODUCTS[product_id]
+    row = {
+        "original_transaction_id": random_id_string("otxn", 12),
+        "adid": adid,
+        "app_token": attrs["app_token"],
+        "store_id": attrs["store_id"],
+        "platform": attrs["platform"],
+        "product_id": product_id,
+        "sales_region": random.choice(SUBSCRIPTION_SALES_REGIONS),
+        "price": product["price"],
+        "currency": random.choice(CURRENCIES),
+        "purchased_at": now,
+        "expires_at": now + sim_days(product["period_days"]),
+    }
+    cur.execute(
+        """
+        INSERT INTO mobile_app.subscription
+            (original_transaction_id, adid, app_token, store_id, platform, product_id, sales_region,
+             price, currency, status, auto_renew, purchased_at, expires_at, updated_at)
+        VALUES
+            (%(original_transaction_id)s, %(adid)s, %(app_token)s, %(store_id)s, %(platform)s, %(product_id)s,
+             %(sales_region)s, %(price)s, %(currency)s, 'active', true, %(purchased_at)s, %(expires_at)s, now())
+        RETURNING id
+        """,
+        row,
+    )
+    return {"id": cur.fetchone()[0], **row}
 
 
-def fire_random_install_event():
+def renew_due_subscriptions(cur):
+    # Tới hạn: gói active hết kỳ, hoặc gói billing_retry hết thời gian thử trừ tiền lại.
+    # SKIP LOCKED: chạy nhiều replica simulator thì mỗi replica xử lý gói khác nhau
+    cur.execute(
+        """
+        SELECT id, status, auto_renew, product_id
+        FROM mobile_app.subscription
+        WHERE (status = 'active' AND expires_at <= now())
+           OR (status = 'billing_retry' AND expires_at + %(retry)s <= now())
+        LIMIT 100
+        FOR UPDATE SKIP LOCKED
+        """,
+        {"retry": sim_days(BILLING_RETRY_DAYS)},
+    )
+    for sub_id, status, auto_renew, product_id in cur.fetchall():
+        if status == "billing_retry" or not auto_renew:
+            cur.execute(
+                "UPDATE mobile_app.subscription SET status = 'expired', updated_at = now() WHERE id = %s",
+                (sub_id,),
+            )
+        elif random.random() < BILLING_FAIL_RATE:
+            # expires_at giữ nguyên: hạn chót thử lại = expires_at + BILLING_RETRY_DAYS
+            cur.execute(
+                "UPDATE mobile_app.subscription SET status = 'billing_retry', updated_at = now() WHERE id = %s",
+                (sub_id,),
+            )
+        else:
+            renew_subscription(cur, sub_id, product_id)
+
+
+def renew_subscription(cur, sub_id, product_id):
+    cur.execute(
+        """
+        UPDATE mobile_app.subscription
+        SET status = 'active', expires_at = now() + %s, renewal_count = renewal_count + 1, updated_at = now()
+        WHERE id = %s
+        """,
+        (sim_days(SUBSCRIPTION_PRODUCTS[product_id]["period_days"]), sub_id),
+    )
+
+
+def cancel_random_subscription(cur):
+    # Huỷ = tắt auto-renew. Gói vẫn active, user vẫn dùng được tới expires_at
+    cur.execute(
+        """
+        UPDATE mobile_app.subscription
+        SET auto_renew = false, cancelled_at = now(), updated_at = now()
+        WHERE id = (
+            SELECT id FROM mobile_app.subscription
+            WHERE status = 'active' AND auto_renew
+            ORDER BY random() LIMIT 1
+            FOR UPDATE SKIP LOCKED
+        )
+        """
+    )
+
+
+def recover_random_subscription(cur):
+    cur.execute(
+        """
+        SELECT id, product_id FROM mobile_app.subscription
+        WHERE status = 'billing_retry'
+        ORDER BY random() LIMIT 1
+        FOR UPDATE SKIP LOCKED
+        """
+    )
+    row = cur.fetchone()
+    if row:
+        renew_subscription(cur, *row)
+
+
+# ---------- Vòng lặp mô phỏng ----------
+
+def simulate_user():
+    """1 user cài app: log đi thẳng Kafka, mua gói thì ghi Postgres."""
     attrs = random_tracker_attrs()
     adid = random_id_string("adid")
-    ad_revenue_count = random.randint(0, 50)
-    subscription_count = random.randint(0, 3)
+    install_event_id = send_install(attrs, adid)
+    ad_revenue_events = [send_ad_revenue(attrs, adid) for _ in range(random.randint(0, 50))]
 
-    conn = get_connection()
-    try:
-        with conn:
-            with conn.cursor() as cur:
-                install_id = insert_install(cur, attrs, adid)
-                ad_revenue_events = [insert_ad_revenue(cur, attrs, adid) for _ in range(ad_revenue_count)]
-                subscription_events = [insert_subscription(cur, attrs, adid) for _ in range(subscription_count)]
-    finally:
-        conn.close()
+    subscription = None
+    if random.random() < SUBSCRIBE_RATE:
+        with transaction() as cur:
+            subscription = insert_subscription(cur, attrs, adid)
 
     return {
-        "install": {"id": install_id, "adid": adid, **attrs},
+        "install": {"event_id": install_event_id, "adid": adid, **attrs},
         "ad_revenue_events": ad_revenue_events,
-        "subscription_events": subscription_events,
+        "subscription": subscription,
     }
+
+
+def advance_subscriptions():
+    with transaction() as cur:
+        renew_due_subscriptions(cur)
+        if random.random() < CANCEL_RATE:
+            cancel_random_subscription(cur)
+        if random.random() < RECOVER_RATE:
+            recover_random_subscription(cur)
 
 
 @app.post("/events/install")
 def create_random_install_event():
-    return fire_random_install_event()
+    return simulate_user()
 
 
 @app.get("/health")
@@ -244,8 +395,10 @@ def health():
 
 async def event_loop():
     while True:
-        try:
-            fire_random_install_event()
-        except Exception as exc:
-            print(f"event_loop error: {exc}")
+        # 2 luồng chạy độc lập: Kafka lỗi thì subscription vẫn chạy, và ngược lại
+        for step in (simulate_user, advance_subscriptions):
+            try:
+                step()
+            except Exception as exc:
+                print(f"{step.__name__} error: {exc}")
         await asyncio.sleep(random.uniform(0.1, 3))

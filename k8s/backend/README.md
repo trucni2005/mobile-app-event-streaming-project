@@ -1,6 +1,6 @@
 # k8s/backend
 
-Backend lane trên k8s (minikube, chỉ để học). Gồm Postgres và simulator.
+Backend lane trên k8s (minikube, chỉ để học). Gồm Postgres và simulator. Simulator gửi log (install, ad revenue) thẳng vào Kafka ở [k8s/streaming](../streaming/README.md), còn subscription thì ghi vào Postgres.
 
 ## Cấu trúc
 
@@ -11,13 +11,13 @@ k8s/backend/
 ├── secrets/                  # gitignore, copy từ secrets.example/ rồi sửa password
 ├── secrets.example/          # mẫu: pg.env, simulator.env, debezium.env
 ├── postgres/
-│   ├── init.sql              # DDL bảng mobile_app.event
+│   ├── init.sql              # DDL bảng mobile_app.subscription
 │   ├── roles.sql             # user least-privilege cho simulator & debezium
 │   ├── service.yaml          # headless service
 │   └── statefulset.yaml      # Postgres + PVC 2Gi
 └── simulator/
     ├── service.yaml          # ClusterIP service, port 8000
-    └── deployment.yaml       # FastAPI sinh event, ghi vào Postgres
+    └── deployment.yaml       # FastAPI sinh event: log → Kafka, subscription → Postgres
 ```
 
 | Resource | Tên | Ghi chú |
@@ -59,7 +59,7 @@ kubectl -n backend exec postgres-0 -- psql -U postgres -f /docker-entrypoint-ini
 ```bash
 kubectl -n backend get pods
 kubectl -n backend logs deploy/simulator --tail=5
-kubectl -n backend exec postgres-0 -- psql -U postgres -tAc "select count(*) from mobile_app.event"
+kubectl -n backend exec postgres-0 -- psql -U postgres -c "select status, auto_renew, count(*) from mobile_app.subscription group by 1, 2"
 
 # gọi API simulator từ máy: http://localhost:8000/docs
 kubectl -n backend port-forward svc/simulator 8000:8000
@@ -69,4 +69,5 @@ kubectl -n backend port-forward svc/simulator 8000:8000
 
 - Dùng `kubectl apply -k`, không dùng `-f`: `-f` không sinh Secret/ConfigMap, Deployment sẽ trỏ tới secret không tồn tại (`CreateContainerConfigError`).
 - Đổi password trong `secrets/` chỉ cập nhật Secret. Role đã tạo trong Postgres phải `ALTER ROLE ... PASSWORD` bằng tay.
+- **Simulator cần streaming lane** để gửi log. Kafka chưa chạy thì log dồn trong buffer của producer (quá 5 phút thì bỏ, in `delivery failed`), luồng subscription vẫn chạy bình thường.
 - Sửa code simulator: `make simulator-push TAG=x.y.z` rồi đổi tag `image:` trong `simulator/deployment.yaml` và apply lại.

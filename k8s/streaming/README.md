@@ -1,9 +1,10 @@
 # k8s/streaming
 
-Streaming lane trên k8s (minikube, chỉ để học). Namespace `streaming`. Cần chạy [k8s/backend](../backend/README.md) trước vì Debezium đọc Postgres ở đó. Dữ liệu được [k8s/lakehouse](../lakehouse/README.md) đọc tiếp.
+Streaming lane trên k8s (minikube, chỉ để học). Namespace `streaming`. Cần chạy [k8s/backend](../backend/README.md) trước vì Debezium đọc Postgres ở đó, còn simulator gửi log thẳng vào Kafka ở đây. Dữ liệu được [k8s/lakehouse](../lakehouse/README.md) đọc tiếp.
 
 ```
-Postgres (ns backend) → kconnect → kafka → spark-streaming (ns lakehouse)
+simulator (ns backend) ───────────────────→ kafka (mobile-app.event) ──────────────────────────→ spark-streaming (ns lakehouse)
+Postgres  (ns backend) → kconnect (Debezium) → kafka (mobile-app-dbserver.mobile_app.subscription) ↗
 ```
 
 ## Thành phần
@@ -44,8 +45,9 @@ kubectl -n streaming get pods -w
 # Connector: cả connector và task phải RUNNING
 kubectl -n streaming exec deploy/kconnect -- curl -s localhost:8083/connectors/streaming-connector/status
 
-# Event đã vào Kafka
-kubectl -n streaming exec kafka-0 -- kafka-get-offsets --bootstrap-server localhost:9092 --topic mobile-app-dbserver.mobile_app.event
+# Dữ liệu đã vào Kafka: log từ simulator, changelog subscription từ Debezium
+kubectl -n streaming exec kafka-0 -- kafka-get-offsets --bootstrap-server localhost:9092 --topic mobile-app.event
+kubectl -n streaming exec kafka-0 -- kafka-get-offsets --bootstrap-server localhost:9092 --topic mobile-app-dbserver.mobile_app.subscription
 ```
 
 ## Tự thử để hiểu

@@ -1,61 +1,30 @@
 CREATE SCHEMA IF NOT EXISTS mobile_app;
 
-CREATE TABLE mobile_app.event (
+-- Trạng thái hiện tại của từng gói, 1 dòng / gói. Simulator INSERT khi mua, UPDATE khi renew/huỷ/trừ tiền lỗi.
+-- Log event (install, ad_revenue) không nằm ở đây: simulator gửi thẳng vào Kafka.
+CREATE TABLE mobile_app.subscription (
     id SERIAL PRIMARY KEY,
-    activity_kind VARCHAR(50),
-    created_at TIMESTAMP,
-    app_token VARCHAR(255),
-    store_id VARCHAR(255),
-    app_name VARCHAR(255),
-    app_version VARCHAR(255),
-    platform VARCHAR(50),
-    environment VARCHAR(50),
-    sdk_version VARCHAR(50),
-    os_name VARCHAR(50),
-    os_version VARCHAR(50),
-    device_type VARCHAR(50),
-    device_model VARCHAR(255),
-    language VARCHAR(10),
-    country VARCHAR(255),
-    country_subdivision VARCHAR(255),
-    city VARCHAR(255),
-    timezone VARCHAR(100),
-    adid VARCHAR(255),
-    gps_adid VARCHAR(255),
-    idfa VARCHAR(255),
-    idfv VARCHAR(255),
-    tracker VARCHAR(255),
-    tracker_name VARCHAR(255),
-    network_name VARCHAR(255),
-    campaign_name VARCHAR(255),
-    adgroup_name VARCHAR(255),
-    creative_name VARCHAR(255),
-    event VARCHAR(255),
-    event_name VARCHAR(255),
-    revenue_float NUMERIC(18, 6),
-    currency VARCHAR(10),
-    reporting_revenue NUMERIC(18, 6),
-    reporting_currency VARCHAR(10),
-    ad_impressions_count NUMERIC(18, 6),
-    ad_mediation_platform VARCHAR(255),
-    ad_revenue_network VARCHAR(255),
-    ad_revenue_placement VARCHAR(255),
-    ad_revenue_unit VARCHAR(255),
-    subscription_event_type VARCHAR(50),
-    subscription_purchased_at TIMESTAMP,
-    subscription_expiration_time TIMESTAMP,
-    subscription_cancelled_at TIMESTAMP,
-    subscription_transaction_id VARCHAR(255),
-    subscription_original_transaction_id VARCHAR(255),
-    subscription_product_id VARCHAR(255),
-    subscription_sales_region VARCHAR(255),
-    reporting_cost NUMERIC(18, 6),
-    installed_at TIMESTAMP,
-    click_time TIMESTAMP,
-    impression_time TIMESTAMP,
-    engagement_time TIMESTAMP,
-    impression_based BOOLEAN,
-    is_organic BOOLEAN
+    original_transaction_id VARCHAR(255) NOT NULL UNIQUE, -- id của store, giữ nguyên qua các lần renew
+    adid VARCHAR(255) NOT NULL,
+    app_token VARCHAR(255) NOT NULL,
+    store_id VARCHAR(255) NOT NULL,
+    platform VARCHAR(50) NOT NULL,
+    product_id VARCHAR(255) NOT NULL,
+    sales_region VARCHAR(255),
+    price NUMERIC(18, 6) NOT NULL,
+    currency VARCHAR(10) NOT NULL,
+    -- active: còn quyền dùng; billing_retry: hết kỳ, store đang thử trừ tiền lại; expired: hết hạn
+    status VARCHAR(20) NOT NULL CHECK (status IN ('active', 'billing_retry', 'expired')),
+    auto_renew BOOLEAN NOT NULL,       -- huỷ = false, gói vẫn active tới expires_at
+    renewal_count INT NOT NULL DEFAULT 0,
+    purchased_at TIMESTAMPTZ NOT NULL,
+    expires_at TIMESTAMPTZ NOT NULL,   -- hết kỳ đã trả tiền
+    cancelled_at TIMESTAMPTZ,
+    updated_at TIMESTAMPTZ NOT NULL
 );
 
-ALTER TABLE mobile_app.event REPLICA IDENTITY FULL;
+-- Simulator quét các gói tới hạn mỗi vòng; gói expired không bao giờ đổi nữa nên bỏ khỏi index
+CREATE INDEX subscription_expires_at_idx ON mobile_app.subscription (expires_at) WHERE status <> 'expired';
+
+-- Không đặt REPLICA IDENTITY FULL: chỉ có UPDATE, không DELETE, và SMT unwrap của Debezium
+-- chỉ giữ ảnh "after" -> replica identity mặc định (PK) là đủ.
