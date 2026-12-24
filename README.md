@@ -13,38 +13,32 @@ Dữ liệu đi 2 đường, chọn theo bản chất:
 
 ```mermaid
 flowchart TB
-    subgraph BE["BACKEND LANE"]
+    subgraph BE["BACKEND"]
         SIM["simulator"]
         PG[("Postgres<br/>mobile_app.subscription")]
-        SIM -- "subscription" --> PG
     end
 
-    subgraph ST["STREAMING LANE"]
-        DBZ["Debezium"]
+    subgraph ST["STREAMING"]
         KE[["Kafka<br/>mobile-app.event"]]
-        KS[["Kafka<br/>mobile-app-dbserver.mobile_app.subscription"]]
-        SR["Schema Registry"]
-        DBZ --> KS
-        DBZ -.-> SR
+        DBZ["Debezium"]
+        KS[["Kafka<br/>...mobile_app.subscription"]]
+        SR["Schema Registry<br/>(Avro schema)"]
     end
 
-    subgraph LH["LAKEHOUSE LANE"]
-        SPB["Spark Streaming"]
-        BR[("bronze<br/>app_event, subscription_cdc")]
-        SV[("silver<br/>app_event, subscription")]
-        GD[("gold<br/>app_daily_kpi, subscription_kpi")]
-        TR["Trino"]
-        MB["Metabase"]
-        SPB --> BR --> SV --> GD -.-> TR --> MB
+    subgraph LH["LAKEHOUSE"]
+        SPB["Spark<br/>Streaming"]
+        BR[("bronze")]
+        SV[("silver")]
+        GD[("gold")]
+        BI["Trino<br/>Metabase"]
     end
 
     SIM -- "install, ad revenue" --> KE
-    SIM -.-> SR
+    SIM -- "subscription" --> PG
+    PG -- "CDC" --> DBZ --> KS
     KE --> SPB
     KS --> SPB
-    SR -.-> SPB
-
-    PG -- "CDC (WAL)" --> DBZ
+    SPB --> BR --> SV --> GD --> BI
 ```
 
 | Lane | Service | Vai trò |
