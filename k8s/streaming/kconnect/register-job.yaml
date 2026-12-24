@@ -36,7 +36,7 @@ spec:
               curl -sS --fail -o /dev/null -X PUT \
                 -H "Content-Type: application/vnd.schemaregistry.v1+json" \
                 --data '{"compatibility": "NONE"}' \
-                http://schema-registry:8081/config/mobile-app-dbserver.mobile_app.event-value
+                http://schema-registry:8081/config/mobile-app-dbserver.mobile_app.subscription-value
               echo "schema compatibility: NONE"
 
               # 2. PUT .../config: chưa có thì tạo, có rồi thì cập nhật (POST chạy lần 2 sẽ lỗi 409)
@@ -57,7 +57,7 @@ spec:
                 "slot.name": "debezium",
                 "plugin.name": "pgoutput",
                 "publication.autocreate.mode": "disabled",
-                "table.include.list": "mobile_app.event",
+                "table.include.list": "mobile_app.subscription",
                 "heartbeat.interval.ms": "10000",
                 "heartbeat.action.query": "UPDATE mobile_app.debezium_heartbeat SET ts = now()",
                 "key.converter": "org.apache.kafka.connect.storage.StringConverter",

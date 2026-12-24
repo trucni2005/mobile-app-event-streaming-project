@@ -33,7 +33,7 @@ kubectl apply -k k8s/lakehouse
 kubectl -n lakehouse get pods -w
 ```
 
-1–2 phút đầu `spark-streaming` restart vài lần là bình thường: chưa có topic CDC thì job lỗi và chạy lại.
+1–2 phút đầu `spark-streaming` restart vài lần là bình thường: chưa có topic (`mobile-app.event` hoặc topic CDC) thì job lỗi và chạy lại.
 
 ## Mở UI
 
@@ -51,7 +51,8 @@ kubectl -n lakehouse get pods -w
 kubectl -n lakehouse logs deploy/spark-streaming --tail=20
 
 # Bảng bronze đọc được từ Trino (sau trigger đầu tiên, khoảng 1 phút)
-kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT count(*) FROM iceberg.bronze.mobile_app_events"
+kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT count(*) FROM iceberg.bronze.app_event"
+kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT __op, status, count(*) FROM iceberg.bronze.subscription_cdc GROUP BY 1, 2"
 ```
 
 ## Tự thử để hiểu

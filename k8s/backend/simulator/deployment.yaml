@@ -27,8 +27,8 @@ spec:
         - name: ghcr-pull
       containers:
         - name: simulator
-          # Push bằng `make simulator-push TAG=0.1.1`
-          image: ghcr.io/trucni2005/simulator:0.1.1
+          # Push bằng `make simulator-push TAG=0.2.0`
+          image: ghcr.io/trucni2005/simulator:0.2.0
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000
@@ -44,3 +44,10 @@ spec:
               value: "5432"          # env phải là string
             - name: PG_DATABASE
               value: postgres
+            # Log event (install, ad_revenue) gửi thẳng Kafka ở namespace streaming: gọi bằng <service>.<namespace>
+            - name: KAFKA_BOOTSTRAP_SERVERS
+              value: "kafka-0.kafka.streaming:9092,kafka-1.kafka.streaming:9092,kafka-2.kafka.streaming:9092"
+            - name: SCHEMA_REGISTRY_URL
+              value: http://schema-registry.streaming:8081
+            - name: KAFKA_EVENT_TOPIC
+              value: mobile-app.event

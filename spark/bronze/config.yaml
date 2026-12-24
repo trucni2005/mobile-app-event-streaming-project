@@ -1,7 +1,17 @@
-sink_mobile_app_event_to_bronze:
+# Log event do simulator gửi thẳng vào Kafka
+sink_app_event_to_bronze:
   app_name: SinkToBronze
   source: sink_to_bronze
-  table: mobile_app_events
-  kafka_topic: mobile-app-dbserver.mobile_app.event
+  table: app_event
+  kafka_topic: mobile-app.event
+  trigger_interval: "1 minutes"
+  shuffle_partitions: 2
+
+# Changelog của bảng mobile_app.subscription do Debezium CDC: mỗi lần đổi trạng thái là 1 dòng (__op, __lsn)
+sink_subscription_cdc_to_bronze:
+  app_name: SinkToBronze
+  source: sink_to_bronze
+  table: subscription_cdc
+  kafka_topic: mobile-app-dbserver.mobile_app.subscription
   trigger_interval: "1 minutes"
   shuffle_partitions: 2
