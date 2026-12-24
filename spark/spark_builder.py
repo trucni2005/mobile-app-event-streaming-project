@@ -7,6 +7,8 @@ from pyspark.sql import SparkSession
 CONFIG_JOBS = [
     'bronze.sink_app_event_to_bronze',
     'bronze.sink_subscription_cdc_to_bronze',
+    'silver.app_event_to_silver',
+    'silver.subscription_to_silver',
 ]
 
 
@@ -47,6 +49,15 @@ def load_job_config(layer: str, job: str) -> dict:
     return all_config[job]
 
 
+def wait_for_table(spark, table):
+    # Bảng bronze do job bronze tạo ở micro-batch đầu tiên. Job silver đọc bảng chưa có thì driver lỗi,
+    # restart rồi lại lỗi trước khi bronze kịp tạo bảng -> chờ ở đây, các query bronze vẫn chạy ở thread riêng.
+    # awaitAnyTermination(30) thay cho sleep: query bronze nào lỗi trong lúc chờ thì ném lỗi luôn
+    while not spark.catalog.tableExists(table):
+        print(f"waiting for {table}")
+        spark.streams.awaitAnyTermination(30)
+
+
 def main():
     env = os.getenv("ENV", "dev")
     kafka_bootstrap_servers = os.getenv(
@@ -68,9 +79,14 @@ def main():
         config["kafka_bootstrap_servers"] = kafka_bootstrap_servers
         config["schema_registry_url"] = schema_registry_url
         config["iceberg_table"] = f"{iceberg_catalog}.{layer}.{config['table']}"
+        for key in ("source_table", "gold_table"):
+            if key in config:
+                config[key] = f"{iceberg_catalog}.{config[key]}"
         config["checkpoint_location"] = os.getenv(
             "CHECKPOINT_LOCATION", f"s3a://{bucket}/checkpoints/{env}/{layer}/{job}"
         )
+        if "source_table" in config:
+            wait_for_table(spark, config["source_table"])
         module.run(spark, config)
 
     spark.streams.awaitAnyTermination()

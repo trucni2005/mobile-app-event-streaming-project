@@ -53,6 +53,10 @@ kubectl -n lakehouse logs deploy/spark-streaming --tail=20
 # Bảng bronze đọc được từ Trino (sau trigger đầu tiên, khoảng 1 phút)
 kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT count(*) FROM iceberg.bronze.app_event"
 kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT __op, status, count(*) FROM iceberg.bronze.subscription_cdc GROUP BY 1, 2"
+
+# Gold (silver chạy sau bronze 1 trigger, khoảng 2 phút)
+kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT * FROM iceberg.gold.app_daily_kpi ORDER BY event_date DESC LIMIT 10"
+kubectl -n lakehouse exec deploy/trino -- trino --execute "SELECT * FROM iceberg.gold.subscription_kpi"
 ```
 
 ## Tự thử để hiểu

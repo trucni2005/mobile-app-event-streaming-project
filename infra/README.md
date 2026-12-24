@@ -4,7 +4,7 @@ Terraform cho storage của lakehouse lane: S3 (thay MinIO) + Glue Data Catalog 
 
 | File | Nội dung |
 |---|---|
-| `main.tf` | S3 bucket, Glue database `bronze`, IAM user + access key + policy |
+| `main.tf` | S3 bucket, Glue database `bronze`, `silver`, `gold`, IAM user + access key + policy |
 | `variables.tf` | `region` |
 | `outputs.tf` | Tên bucket, region, access key (cho `make aws-secrets`) |
 
