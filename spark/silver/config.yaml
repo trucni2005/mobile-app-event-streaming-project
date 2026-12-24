@@ -1,0 +1,17 @@
+# Silver đọc tiếp snapshot mới của bảng bronze, gold tính lại ngay sau mỗi lần ghi silver.
+# Cùng driver với bronze: worker chỉ có 2 core, app Spark thứ 2 sẽ không có core để chạy.
+app_event_to_silver:
+  source: app_event_to_silver
+  source_table: bronze.app_event
+  table: app_event
+  gold_table: gold.app_daily_kpi
+  trigger_interval: "1 minutes"
+  max_files_per_batch: "100"   # lần đầu chạy, bronze đã có sẵn nhiều file: chia nhỏ để không tràn RAM worker
+
+subscription_to_silver:
+  source: subscription_to_silver
+  source_table: bronze.subscription_cdc
+  table: subscription
+  gold_table: gold.subscription_kpi
+  trigger_interval: "1 minutes"
+  max_files_per_batch: "100"

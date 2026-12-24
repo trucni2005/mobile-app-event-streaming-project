@@ -26,6 +26,14 @@ resource "aws_glue_catalog_database" "bronze" {
   name = "bronze"
 }
 
+resource "aws_glue_catalog_database" "silver" {
+  name = "silver"
+}
+
+resource "aws_glue_catalog_database" "gold" {
+  name = "gold"
+}
+
 # minikube không chạy trên AWS nên không gắn IAM role được -> Spark, Trino dùng access key của user này
 resource "aws_iam_user" "lakehouse" {
   name = "mobile-app-lakehouse"

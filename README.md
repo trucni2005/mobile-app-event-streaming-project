@@ -30,10 +30,12 @@ flowchart TB
 
     subgraph LH["LAKEHOUSE LANE"]
         SPB["Spark Streaming"]
-        BR[("Iceberg bronze trên S3 + Glue<br/>app_event, subscription_cdc")]
+        BR[("bronze<br/>app_event, subscription_cdc")]
+        SV[("silver<br/>app_event, subscription")]
+        GD[("gold<br/>app_daily_kpi, subscription_kpi")]
         TR["Trino"]
         MB["Metabase"]
-        SPB --> BR -.-> TR --> MB
+        SPB --> BR --> SV --> GD -.-> TR --> MB
     end
 
     SIM -- "install, ad revenue" --> KE
@@ -54,6 +56,19 @@ flowchart TB
 | Lakehouse | spark-master, spark-worker (x2), spark-streaming, spark-history-server | Chạy job streaming ([spark/](spark/)) |
 | Lakehouse (AWS) | S3, Glue Data Catalog | Lưu bảng Iceberg + checkpoint, danh sách bảng. Dựng bằng Terraform ([infra/](infra/README.md)) |
 | Lakehouse | trino, tooling-db, metabase | Query SQL + dashboard |
+
+## Bronze → silver → gold
+
+Cả 3 layer chạy chung 1 driver Spark ([spark_builder.py](spark/spark_builder.py)), mỗi job là 1 streaming query, trigger 1 phút. Silver đọc tiếp các snapshot mới của bảng bronze, gold tính lại ngay sau mỗi lần ghi silver.
+
+| Bảng | Nội dung | Cách ghi |
+|---|---|---|
+| `bronze.app_event` | Log event thô, mọi cột là string | Append |
+| `bronze.subscription_cdc` | Changelog của `mobile_app.subscription`, mỗi lần đổi trạng thái là 1 dòng (`__op`, `__lsn`) | Append |
+| `silver.app_event` | Đã ép kiểu, partition theo ngày event xảy ra (`created_at`) | `MERGE` chỉ insert `event_id` chưa có: batch chạy lại hay message trùng không sinh dòng trùng |
+| `silver.subscription` | Trạng thái hiện tại, 1 dòng / gói | `MERGE` theo `id`, chỉ ghi đè khi `_lsn` mới hơn: thay đổi cũ gửi lại thì bỏ qua |
+| `gold.app_daily_kpi` | Install, impression, doanh thu quảng cáo theo ngày, app, quốc gia, network | Ghi đè partition các ngày vừa có event mới (event đến muộn vẫn được tính) |
+| `gold.subscription_kpi` | Số gói theo product, trạng thái, và MRR (chỉ gói `active`) | Tính lại toàn bộ (bảng nhỏ) |
 
 ## Đổi schema (Postgres → bronze)
 
