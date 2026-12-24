@@ -6,8 +6,20 @@ BE     = kubectl -n backend
 STREAM = kubectl -n streaming
 LAKE   = kubectl -n lakehouse
 
+# Namespace → pull secret → pod: pod pull được image GHCR ngay lần đầu, không dính ImagePullBackOff
+# Secret là object có namespace, nên namespace phải có trước. `@` để không in token ra terminal
+define pull-secret
+	kubectl apply -f k8s/$(1)/namespace.yaml
+	@kubectl -n $(1) create secret docker-registry ghcr-pull \
+		--docker-server=ghcr.io \
+		--docker-username=$(GHCR_USER) \
+		--docker-password="$(GHCR_PULL_TOKEN)" \
+		--dry-run=client -o yaml | kubectl apply -f -
+endef
+
 # ---------- BACKEND LANE ----------
 backend-up:
+	$(call pull-secret,backend)
 	kubectl apply -k k8s/backend
 
 # Tắt pod, giữ dữ liệu (PVC). Không dùng `kubectl delete -k`: xoá luôn namespace và PVC.
@@ -16,6 +28,7 @@ backend-down:
 
 # ---------- STREAMING LANE ----------
 streaming-up:
+	$(call pull-secret,streaming)
 	kubectl apply -k k8s/streaming
 
 streaming-down:
@@ -26,6 +39,7 @@ connector-status:
 
 # ---------- LAKEHOUSE LANE ----------
 lakehouse-up:
+	$(call pull-secret,lakehouse)
 	kubectl apply -k k8s/lakehouse
 
 lakehouse-down:
@@ -116,11 +130,8 @@ spark-push:
 # imagePullSecret cho k8s pull image từ GHCR (token chỉ cần read:packages)
 # dry-run | apply: chạy lại nhiều lần không lỗi "already exists", đổi token thì cập nhật
 # Secret không dùng chung giữa namespace: tạo ở backend (simulator), streaming (kconnect), lakehouse (spark)
+# Các target *-up đã tự tạo; target này để cập nhật cả 3 khi đổi token
 ghcr-pull-secret:
-	@for ns in backend streaming lakehouse; do \
-		kubectl -n $$ns create secret docker-registry ghcr-pull \
-			--docker-server=ghcr.io \
-			--docker-username=$(GHCR_USER) \
-			--docker-password="$(GHCR_PULL_TOKEN)" \
-			--dry-run=client -o yaml | kubectl apply -f - ; \
-	done
+	$(call pull-secret,backend)
+	$(call pull-secret,streaming)
+	$(call pull-secret,lakehouse)
