@@ -1,0 +1,112 @@
+# Build + push image lên GHCR khi code của image đó thay đổi, rồi đổi tag trong manifest k8s/
+# Máy local: git pull && make <lane>-up → tag mới nên k8s rollout và pull image mới
+name: images
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - requirements.txt
+      - jars.txt
+      - simulator/**
+      - spark/**
+  # Chạy tay: build lại cả 3 image
+  workflow_dispatch:
+
+# Không cho 2 run cùng commit ngược lên main một lúc
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  # Image nào có file thay đổi → list JSON, vd ["simulator","spark"]
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      images: ${{ steps.pick.outputs.images }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            simulator:
+              - Dockerfile
+              - requirements.txt
+              - simulator/**
+            kconnect:
+              - Dockerfile
+            spark:
+              - Dockerfile
+              - jars.txt
+              - spark/**
+      - id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo 'images=["simulator","kconnect","spark"]' >> "$GITHUB_OUTPUT"
+          else
+            echo 'images=${{ steps.filter.outputs.changes }}' >> "$GITHUB_OUTPUT"
+          fi
+
+  build:
+    needs: changes
+    if: needs.changes.outputs.images != '[]'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        image: ${{ fromJSON(needs.changes.outputs.images) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # Tag sha-<7 ký tự>; label org.opencontainers.image.source gắn package với repo
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.REGISTRY }}/${{ matrix.image }}
+          tags: type=sha,prefix=sha-
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          target: ${{ matrix.image }}
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Cache riêng từng image, không thì spark tải lại jars mỗi lần
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,scope=${{ matrix.image }},mode=max
+
+  # Đổi tag trong manifest rồi commit lên main (push bằng GITHUB_TOKEN không kích hoạt lại workflow)
+  bump:
+    needs: [changes, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Đổi tag image trong k8s/
+        run: |
+          TAG="sha-${GITHUB_SHA::7}"
+          for img in $(echo '${{ needs.changes.outputs.images }}' | jq -r '.[]'); do
+            grep -rl "$REGISTRY/$img:" k8s | xargs sed -i "s#$REGISTRY/$img:[^ ]*#$REGISTRY/$img:$TAG#"
+          done
+          git diff --stat
+      - name: Commit
+        run: |
+          git diff --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898283+github-actions[bot]@users.noreply.github.com"
+          git commit -am "chore(k8s): bump image tag to sha-${GITHUB_SHA::7}"
+          git pull --rebase
+          git push

@@ -1,25 +1,13 @@
 -include .env
 
-.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down spark-submit ps logs restart connector-status simulator-push kconnect-push spark-push ghcr-pull-secret tf-init tf-plan tf-apply tf-destroy aws-secrets
+.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down spark-submit ps logs restart connector-status simulator-push kconnect-push spark-push tf-init tf-plan tf-apply tf-destroy aws-secrets
 
 BE     = kubectl -n backend
 STREAM = kubectl -n streaming
 LAKE   = kubectl -n lakehouse
 
-# Namespace → pull secret → pod: pod pull được image GHCR ngay lần đầu, không dính ImagePullBackOff
-# Secret là object có namespace, nên namespace phải có trước. `@` để không in token ra terminal
-define pull-secret
-	kubectl apply -f k8s/$(1)/namespace.yaml
-	@kubectl -n $(1) create secret docker-registry ghcr-pull \
-		--docker-server=ghcr.io \
-		--docker-username=$(GHCR_USER) \
-		--docker-password="$(GHCR_PULL_TOKEN)" \
-		--dry-run=client -o yaml | kubectl apply -f -
-endef
-
 # ---------- BACKEND LANE ----------
 backend-up:
-	$(call pull-secret,backend)
 	kubectl apply -k k8s/backend
 
 # Tắt pod, giữ dữ liệu (PVC). Không dùng `kubectl delete -k`: xoá luôn namespace và PVC.
@@ -27,8 +15,10 @@ backend-down:
 	$(BE) scale deploy,sts --all --replicas=0
 
 # ---------- STREAMING LANE ----------
+# Template của Job không sửa được (immutable): CI đổi tag kconnect thì apply sẽ lỗi.
+# Xoá Job cũ để apply tạo lại; Job dùng PUT nên đăng ký lại connector không sao
 streaming-up:
-	$(call pull-secret,streaming)
+	$(STREAM) delete job register-connector --ignore-not-found
 	kubectl apply -k k8s/streaming
 
 streaming-down:
@@ -39,7 +29,6 @@ connector-status:
 
 # ---------- LAKEHOUSE LANE ----------
 lakehouse-up:
-	$(call pull-secret,lakehouse)
 	kubectl apply -k k8s/lakehouse
 
 lakehouse-down:
@@ -100,6 +89,7 @@ restart:
 	kubectl -n $(NS) delete pod -l app=$(SERVICE)
 
 # ---------- IMAGE GHCR (simulator, kconnect, spark) ----------
+# Package để public nên k8s pull không cần imagePullSecret; push vẫn cần GHCR_PUSH_TOKEN
 # Build + push image simulator lên GHCR: make simulator-push TAG=0.1.0
 SIMULATOR_IMAGE = ghcr.io/$(GHCR_USER)/simulator
 
@@ -126,12 +116,3 @@ spark-push:
 	@printf '%s' "$(GHCR_PUSH_TOKEN)" | docker login ghcr.io -u $(GHCR_USER) --password-stdin
 	docker build -t $(SPARK_IMAGE):$(TAG) --target spark .
 	docker push $(SPARK_IMAGE):$(TAG)
-
-# imagePullSecret cho k8s pull image từ GHCR (token chỉ cần read:packages)
-# dry-run | apply: chạy lại nhiều lần không lỗi "already exists", đổi token thì cập nhật
-# Secret không dùng chung giữa namespace: tạo ở backend (simulator), streaming (kconnect), lakehouse (spark)
-# Các target *-up đã tự tạo; target này để cập nhật cả 3 khi đổi token
-ghcr-pull-secret:
-	$(call pull-secret,backend)
-	$(call pull-secret,streaming)
-	$(call pull-secret,lakehouse)

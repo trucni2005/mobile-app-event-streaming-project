@@ -84,3 +84,13 @@ Job `register-connector` đặt compatibility trước rồi mới đăng ký co
 | Xoá cột | Cột vẫn còn, dòng mới null |
 | Đổi tên cột | Như xoá cột cũ + thêm cột mới |
 | Đổi kiểu cột | Bảng không đổi (đã là string), nhưng giá trị đổi định dạng. Vd `expires_at` `TIMESTAMPTZ` → `TIMESTAMP`: `"2026-12-16T09:15:43Z"` → `"1765876543000000"` |
+
+## CI/CD image
+
+[images.yml](.github/workflows/images.yml) chạy khi push lên `main` có đổi `Dockerfile`, `requirements.txt`, `jars.txt`, `simulator/`, `spark/`:
+
+1. Chỉ build image có file thay đổi (`simulator`, `kconnect`, `spark`), push lên GHCR với tag `sha-<commit>`
+2. Bot đổi tag trong manifest `k8s/` rồi commit lên `main`
+3. Máy local: `git pull && make <lane>-up`, tag mới nên k8s rollout và pull image mới
+
+Muốn build lại cả 3: Actions → images → Run workflow. Image public nên k8s pull không cần secret.

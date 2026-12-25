@@ -18,9 +18,6 @@ spec:
       # BẮT BUỘC: Service tên spark-master làm k8s inject SPARK_MASTER_PORT=tcp://...
       # Spark đọc đúng biến này làm port (số) -> lỗi khi khởi động.
       enableServiceLinks: false
-      # Package trên GHCR là private, cần secret để pull (tạo bằng `make ghcr-pull-secret`)
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: spark-master
           # Target spark trong Dockerfile. Push bằng `make spark-push TAG=0.1.0`

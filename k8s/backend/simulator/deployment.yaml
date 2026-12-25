@@ -22,9 +22,6 @@ spec:
       labels:
         app: simulator
     spec:
-      # Package trên GHCR là private, cần secret để pull (tạo bằng `make ghcr-pull-secret`)
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: simulator
           # Push bằng `make simulator-push TAG=0.2.0`

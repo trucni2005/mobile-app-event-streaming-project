@@ -25,9 +25,6 @@ spec:
         app: spark-streaming
     spec:
       enableServiceLinks: false
-      # Package trên GHCR là private, cần secret để pull (tạo bằng `make ghcr-pull-secret`)
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: driver
           image: ghcr.io/trucni2005/spark:0.1.0
