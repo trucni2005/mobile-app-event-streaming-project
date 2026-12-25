@@ -21,9 +21,6 @@ spec:
       # Tắt biến môi trường tự sinh theo Service (KAFKA_PORT, KCONNECT_PORT=tcp://...)
       # để không đè/lẫn với env cấu hình của image.
       enableServiceLinks: false
-      # Package trên GHCR là private, cần secret để pull (tạo bằng `make ghcr-pull-secret`)
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: kconnect
           # Debezium 2.7 + Avro converter (target kconnect trong Dockerfile). Push bằng `make kconnect-push TAG=0.1.0`

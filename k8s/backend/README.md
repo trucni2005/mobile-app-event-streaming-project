@@ -31,8 +31,7 @@ k8s/backend/
 | StatefulSet | `postgres` | 1 replica, `wal_level=logical` (cho Debezium) |
 | PVC | `data-postgres-0` | 2Gi, sinh từ `volumeClaimTemplates` |
 | Service | `simulator` | ClusterIP. DNS: `simulator.backend.svc.cluster.local:8000` |
-| Secret | `ghcr-pull` | Tạo bằng `make ghcr-pull-secret` (không qua kustomize), để pull image private từ GHCR |
-| Deployment | `simulator` | 1 replica, image `ghcr.io/<user>/simulator:<tag>`, secret nạp qua `envFrom` |
+| Deployment | `simulator` | 1 replica, image public `ghcr.io/<user>/simulator:<tag>` (không cần imagePullSecret), secret nạp qua `envFrom` |
 
 ## Chạy
 
@@ -42,10 +41,6 @@ cp -r k8s/backend/secrets.example k8s/backend/secrets   # rồi sửa password
 
 # 2. Apply cả lane (tạo namespace backend)
 kubectl apply -k k8s/backend
-
-# 3. Secret để pull image simulator từ GHCR (cần GHCR_USER, GHCR_PULL_TOKEN trong .env).
-#    Trước bước này pod simulator báo ImagePullBackOff, có secret thì k8s tự pull lại.
-make ghcr-pull-secret
 ```
 
 Lần đầu PVC còn trống, Postgres tự chạy `init.sql` rồi `roles.sql`. Nếu PVC đã có data từ trước, script init bị bỏ qua, phải chạy `roles.sql` bằng tay **một lần** (chạy lại sẽ lỗi `already exists`):

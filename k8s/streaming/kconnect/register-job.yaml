@@ -1,8 +1,8 @@
 apiVersion: batch/v1
 
 # Job: đặt compatibility cho subject trên Schema Registry, rồi đăng ký connector Debezium.
-# Connector nằm trong topic connect_configs nên chỉ cần đăng ký 1 lần. Đổi config thì:
-#   kubectl -n streaming delete job register-connector   rồi apply lại
+# Connector nằm trong topic connect_configs nên chỉ cần đăng ký 1 lần. Đổi config hoặc đổi tag image:
+#   make streaming-up   (tự xoá Job cũ rồi apply lại)
 kind: Job
 
 metadata:
@@ -16,8 +16,6 @@ spec:
     spec:
       restartPolicy: OnFailure
       enableServiceLinks: false
-      imagePullSecrets:
-        - name: ghcr-pull
       containers:
         - name: register
           image: ghcr.io/trucni2005/kconnect:0.1.0   # dùng lại vì đã có sẵn curl

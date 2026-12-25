@@ -25,8 +25,8 @@ minikube config set memory 13g
 cp -r k8s/lakehouse/secrets.example k8s/lakehouse/secrets   # rồi sửa password trong tooling.env
 make tf-apply && make aws-secrets                           # aws.env lấy từ output Terraform, xem infra/
 
-# 3. Image spark trên GHCR (private) + secret để pull
-make spark-push TAG=0.1.0 && make ghcr-pull-secret
+# 3. Image spark trên GHCR (public, k8s pull không cần secret)
+make spark-push TAG=0.1.0
 
 # 4. Apply
 kubectl apply -k k8s/lakehouse
