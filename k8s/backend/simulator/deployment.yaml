@@ -25,7 +25,7 @@ spec:
       containers:
         - name: simulator
           # Push bằng `make simulator-push TAG=0.2.0`
-          image: ghcr.io/trucni2005/simulator:0.2.0
+          image: ghcr.io/trucni2005/simulator:sha-52f2aae
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8000

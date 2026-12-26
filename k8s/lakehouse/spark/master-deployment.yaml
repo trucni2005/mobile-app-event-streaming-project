@@ -21,7 +21,7 @@ spec:
       containers:
         - name: spark-master
           # Target spark trong Dockerfile. Push bằng `make spark-push TAG=0.1.0`
-          image: ghcr.io/trucni2005/spark:0.1.0
+          image: ghcr.io/trucni2005/spark:sha-52f2aae
           imagePullPolicy: IfNotPresent
           command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.master.Master"]
           ports:

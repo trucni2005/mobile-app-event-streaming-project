@@ -18,7 +18,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: register
-          image: ghcr.io/trucni2005/kconnect:0.1.0   # dùng lại vì đã có sẵn curl
+          image: ghcr.io/trucni2005/kconnect:sha-52f2aae   # dùng lại vì đã có sẵn curl
           imagePullPolicy: IfNotPresent
           # PG_DEBEZIUM_USER, PG_DEBEZIUM_PASSWORD. Secret không dùng chung giữa các namespace
           # nên phải có bản riêng ở đây, giá trị khớp với k8s/backend/secrets/debezium.env.

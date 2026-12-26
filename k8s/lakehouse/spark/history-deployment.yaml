@@ -18,7 +18,7 @@ spec:
       enableServiceLinks: false
       containers:
         - name: history-server
-          image: ghcr.io/trucni2005/spark:0.1.0
+          image: ghcr.io/trucni2005/spark:sha-52f2aae
           imagePullPolicy: IfNotPresent
           command: ["/opt/spark/bin/spark-class", "org.apache.spark.deploy.history.HistoryServer"]
           env:
