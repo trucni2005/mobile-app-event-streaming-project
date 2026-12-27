@@ -3,16 +3,12 @@ apiVersion: apps/v1
 # Deployment: ứng dụng chạy 24/7, không lưu dữ liệu trong Pod
 kind: Deployment
 
-# metadata: Thông tin về đối tượng.
 metadata:
   name: simulator
   namespace: backend
 
-# spec: Thông tin chi tiết về đối tượng, bao gồm: thông tin về cấu hình, khai báo, ...
 spec:
   replicas: 1
-  # selector.matchLabels: Deployment coi pod có nhãn app: simulator là pod của mình
-  # Bắt buộc với apps/v1, phải khớp template.metadata.labels
   selector:
     matchLabels:
       app: simulator

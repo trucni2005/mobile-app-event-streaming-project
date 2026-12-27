@@ -1,13 +1,8 @@
 # DNS: postgres.backend.svc.cluster.local:5432
 # Headless service: không có ClusterIP, không load balancing. DNS trả thẳng IP các pod,
 # và mỗi pod có DNS riêng: postgres-0.postgres.backend.svc.cluster.local
-# Database cần headless vì:
-# Database có nhiều replica thì các pod không giống nhau: 
-# postgres-0 là primary (được ghi), còn postgres-1 và postgres-2 là replica (chỉ đọc). 
-# App muốn ghi thì phải vào đúng postgres-0. Nếu dùng service thường, 
-# request có thể bị chia ngẫu nhiên sang replica, và lệnh ghi sẽ bị lỗi
+# DB nhiều replica thì app phải ghi vào đúng primary (postgres-0), service thường sẽ chia ngẫu nhiên sang replica.
 apiVersion: v1
-# service: cung cấp địa chỉ IP cho pod và cho các pod giao tiếp với nhau trong hệ thống.
 kind: Service
 metadata:
   name: postgres

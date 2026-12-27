@@ -22,7 +22,7 @@ def run(spark, config):
     spark.conf.set("spark.sql.iceberg.check-ordering", "false")
 
     table = config["iceberg_table"]
-    # REST catalog không tự tạo namespace khi tạo bảng (hadoop catalog thì có, vì chỉ là thư mục)
+    # Glue không tự tạo database khi tạo bảng (Terraform đã tạo sẵn, dòng này chỉ để chắc chắn)
     spark.sql(f"CREATE NAMESPACE IF NOT EXISTS {table.rsplit('.', 1)[0]}")
 
     _input = spark.readStream \
