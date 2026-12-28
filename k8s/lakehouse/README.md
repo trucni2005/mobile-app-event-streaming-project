@@ -33,7 +33,7 @@ kubectl apply -k k8s/lakehouse
 kubectl -n lakehouse get pods -w
 ```
 
-1–2 phút đầu `spark-streaming` restart vài lần là bình thường: chưa có topic (`mobile-app.event` hoặc topic CDC) thì job lỗi và chạy lại.
+`spark-streaming` đứng ở `Init:0/1` tới khi có đủ 2 topic `mobile-app.event` và topic CDC (backend và streaming phải chạy trước). `metabase` chờ `tooling-db` nhận kết nối.
 
 ## Mở UI
 

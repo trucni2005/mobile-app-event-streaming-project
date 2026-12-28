@@ -3,7 +3,6 @@ apiVersion: apps/v1
 # Driver của job streaming: pod chạy spark-submit, executor chạy trên spark-worker.
 # Dùng Deployment chứ không dùng Job: streaming chạy 24/7, driver chết thì k8s chạy lại từ checkpoint.
 # Code nằm trong image (COPY spark /app): sửa code thì `make spark-submit TAG=<tag mới>`.
-# Topic CDC chưa có (chưa đăng ký connector) thì job lỗi và restart tới khi có topic.
 kind: Deployment
 
 metadata:
@@ -25,6 +24,25 @@ spec:
         app: spark-streaming
     spec:
       enableServiceLinks: false
+      # Chờ đủ 2 topic nguồn. Chưa có topic thì job lỗi, pod vào CrashLoopBackOff (backoff tới 5 phút).
+      # Topic CDC chỉ có sau khi connector Debezium đăng ký và snapshot xong.
+      # Không cần chờ Schema Registry: topic có dữ liệu Avro nghĩa là schema đã được đăng ký.
+      initContainers:
+        - name: wait-for-topics
+          image: confluentinc/cp-kafka:7.8.0   # có sẵn CLI Kafka
+          command:
+            - bash
+            - -c
+            - |
+              BOOTSTRAP=kafka-0.kafka.streaming:9092,kafka-1.kafka.streaming:9092,kafka-2.kafka.streaming:9092
+              for t in mobile-app.event mobile-app-dbserver.mobile_app.subscription; do
+                # --describe topic không tồn tại thì exit 1
+                until timeout 30 kafka-topics --bootstrap-server $BOOTSTRAP --describe --topic $t >/dev/null 2>&1; do
+                  echo "waiting for topic $t..."
+                  sleep 5
+                done
+              done
+              echo "kafka topics: ready"
       containers:
         - name: driver
           image: ghcr.io/trucni2005/spark:sha-640072c

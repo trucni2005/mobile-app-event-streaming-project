@@ -18,6 +18,19 @@ spec:
         app: metabase
     spec:
       enableServiceLinks: false
+      # Chờ tooling-db nhận kết nối TCP (init.sql chạy trên server tạm chỉ nghe unix socket)
+      initContainers:
+        - name: wait-for-tooling-db
+          image: postgres:16   # dùng lại image của tooling-db, có sẵn pg_isready
+          command:
+            - bash
+            - -c
+            - |
+              until pg_isready -h tooling-db -p 5432 -q; do
+                echo "waiting for tooling-db..."
+                sleep 3
+              done
+              echo "tooling-db: ready"
       containers:
         - name: metabase
           # Đã kèm driver Starburst để kết nối Trino
