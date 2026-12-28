@@ -13,5 +13,5 @@ subscription_to_silver:
   source_table: bronze.subscription_cdc
   table: subscription
   gold_table: gold.subscription_kpi
-  trigger_interval: "1 minutes"
+  trigger_interval: "5 minutes"
   max_files_per_batch: "100"

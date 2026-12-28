@@ -1,38 +1,8 @@
 -include .env
 
-.PHONY: backend-up backend-down streaming-up streaming-down lakehouse-up lakehouse-down down spark-submit ps logs restart connector-status simulator-push kconnect-push spark-push tf-init tf-plan tf-apply tf-destroy aws-secrets
+.PHONY: spark-submit aws-secrets simulator-push kconnect-push spark-push
 
-BE     = kubectl -n backend
-STREAM = kubectl -n streaming
-LAKE   = kubectl -n lakehouse
-
-# ---------- BACKEND LANE ----------
-backend-up:
-	kubectl apply -k k8s/backend
-
-# Tắt pod, giữ dữ liệu (PVC). Không dùng `kubectl delete -k`: xoá luôn namespace và PVC.
-backend-down:
-	$(BE) scale deploy,sts --all --replicas=0
-
-# ---------- STREAMING LANE ----------
-# Template của Job không sửa được (immutable): CI đổi tag kconnect thì apply sẽ lỗi.
-# Xoá Job cũ để apply tạo lại; Job dùng PUT nên đăng ký lại connector không sao
-streaming-up:
-	$(STREAM) delete job register-connector --ignore-not-found
-	kubectl apply -k k8s/streaming
-
-streaming-down:
-	$(STREAM) scale deploy,sts --all --replicas=0
-
-connector-status:
-	@$(STREAM) exec deploy/kconnect -- curl -s localhost:8083/connectors/streaming-connector/status
-
-# ---------- LAKEHOUSE LANE ----------
-lakehouse-up:
-	kubectl apply -k k8s/lakehouse
-
-lakehouse-down:
-	$(LAKE) scale deploy,sts --all --replicas=0
+# Lệnh đơn giản (apply, scale, logs, terraform) gõ trực tiếp, xem mục Setup trong README.md
 
 # Code Spark nằm trong image: push tag mới lên GHCR, đổi tag trong manifest spark rồi apply lại
 # Vd: make spark-submit TAG=0.1.1
@@ -40,24 +10,9 @@ spark-submit: spark-push
 	sed -i 's#$(SPARK_IMAGE):[^ ]*#$(SPARK_IMAGE):$(TAG)#' k8s/lakehouse/spark/*-deployment.yaml
 	kubectl apply -k k8s/lakehouse
 
-# ---------- AWS (TERRAFORM) ----------
-# S3 + Glue cho lakehouse lane. Cần credentials AWS trên máy trước (aws login / aws configure).
+# Ghi access key từ output Terraform (infra/) vào secret của lakehouse lane
 TF = terraform -chdir=infra
 
-tf-init:
-	$(TF) init
-
-tf-plan:
-	$(TF) plan
-
-tf-apply:
-	$(TF) apply
-
-# Xoá bucket (kể cả dữ liệu), Glue database, IAM user
-tf-destroy:
-	$(TF) destroy
-
-# Ghi access key từ output Terraform vào secret của lakehouse lane, rồi make lakehouse-up
 aws-secrets:
 	@mkdir -p k8s/lakehouse/secrets
 	@umask 077 && { \
@@ -67,26 +22,6 @@ aws-secrets:
 		echo "LAKEHOUSE_BUCKET=$$($(TF) output -raw bucket)"; \
 	} > k8s/lakehouse/secrets/aws.env
 	@echo "Đã ghi k8s/lakehouse/secrets/aws.env"
-
-# ---------- CẢ 3 LANE ----------
-down: lakehouse-down streaming-down backend-down
-
-ps:
-	@$(BE) get pods
-	@$(STREAM) get pods
-	@$(LAKE) get pods
-
-# SERVICE = nhãn app của pod, tự chọn namespace. Vd: make logs SERVICE=kafka
-NS = $(if $(filter $(SERVICE),postgres simulator),backend,$(if $(filter $(SERVICE),kafka kconnect schema-registry kafka-ui),streaming,lakehouse))
-
-logs:
-	@test -n "$(SERVICE)" || (echo "Thiếu SERVICE, vd: make logs SERVICE=kafka" && exit 1)
-	kubectl -n $(NS) logs -f -l app=$(SERVICE) --tail=50 --prefix
-
-# Xoá pod, Deployment/StatefulSet tự tạo lại
-restart:
-	@test -n "$(SERVICE)" || (echo "Thiếu SERVICE, vd: make restart SERVICE=trino" && exit 1)
-	kubectl -n $(NS) delete pod -l app=$(SERVICE)
 
 # ---------- IMAGE GHCR (simulator, kconnect, spark) ----------
 # Package để public nên k8s pull không cần imagePullSecret; push vẫn cần GHCR_PUSH_TOKEN

@@ -18,6 +18,20 @@ spec:
       labels:
         app: simulator
     spec:
+      # Chờ postgres nhận kết nối TCP. Lần đầu init, entrypoint chạy init.sql/roles.sql trên server tạm
+      # chỉ nghe unix socket -> qua TCP được thì schema và role đã tạo xong.
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:18   # dùng lại image của postgres, có sẵn pg_isready
+          command:
+            - bash
+            - -c
+            - |
+              until pg_isready -h postgres -p 5432 -q; do
+                echo "waiting for postgres..."
+                sleep 3
+              done
+              echo "postgres: ready"
       containers:
         - name: simulator
           # Push bằng `make simulator-push TAG=0.2.0`

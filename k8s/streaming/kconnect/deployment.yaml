@@ -21,12 +21,27 @@ spec:
       # Tắt biến môi trường tự sinh theo Service (KAFKA_PORT, KCONNECT_PORT=tcp://...)
       # để không đè/lẫn với env cấu hình của image.
       enableServiceLinks: false
+      # k8s không có depends_on: initContainer chạy xong (exit 0) thì container chính mới start.
+      # Chờ đến khi metadata cluster có đủ 3 broker. Chỉ mở được port 9092 thì chưa đủ, quorum KRaft có thể chưa xong.
+      initContainers:
+        - name: wait-for-kafka
+          image: confluentinc/cp-kafka:7.8.0   # dùng lại image của broker, có sẵn CLI Kafka
+          command:
+            - bash
+            - -c
+            - |
+              BOOTSTRAP=kafka-0.kafka:9092,kafka-1.kafka:9092,kafka-2.kafka:9092
+              # Mỗi broker trong metadata in 1 dòng "(id: N rack: ...)"
+              until [ "$(timeout 30 kafka-broker-api-versions --bootstrap-server $BOOTSTRAP 2>/dev/null | grep -c '(id: ')" -ge 3 ]; do
+                echo "waiting for 3 kafka brokers..."
+                sleep 5
+              done
+              echo "kafka: 3 brokers ready"
       containers:
         - name: kconnect
           # Debezium 2.7 + Avro converter (target kconnect trong Dockerfile). Push bằng `make kconnect-push TAG=0.1.0`
           image: ghcr.io/trucni2005/kconnect:sha-52f2aae
           imagePullPolicy: IfNotPresent
-          # k8s không có depends_on: Kafka chưa sẵn sàng thì container crash, k8s tự restart đến khi kết nối được.
           env:
             - name: BOOTSTRAP_SERVERS
               value: "kafka-0.kafka:9092,kafka-1.kafka:9092,kafka-2.kafka:9092"

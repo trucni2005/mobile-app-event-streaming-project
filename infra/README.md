@@ -12,14 +12,12 @@ Terraform cho storage của lakehouse lane: S3 (thay MinIO) + Glue Data Catalog 
 
 ```bash
 aws login                      # hoặc aws configure. Kiểm tra: aws sts get-caller-identity
-make tf-init
-make tf-plan                   # đọc kỹ trước khi apply
-make tf-apply
+terraform -chdir=infra init
+terraform -chdir=infra plan    # đọc kỹ trước khi apply
+terraform -chdir=infra apply
 make aws-secrets               # ghi k8s/lakehouse/secrets/aws.env
-make spark-push TAG=0.1.0 && make lakehouse-up
+kubectl apply -k k8s/lakehouse
 ```
-
-Học xong: `make tf-destroy` (xoá luôn dữ liệu trong bucket).
 
 ## Lưu ý
 

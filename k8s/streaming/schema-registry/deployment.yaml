@@ -20,6 +20,20 @@ spec:
       # BẮT BUỘC: Service tên schema-registry làm k8s tự inject SCHEMA_REGISTRY_PORT=tcp://...
       # Image cp-schema-registry đọc mọi env SCHEMA_REGISTRY_* làm config -> lỗi khi khởi động.
       enableServiceLinks: false
+      # Giống kconnect: chờ metadata cluster có đủ 3 broker rồi mới start
+      initContainers:
+        - name: wait-for-kafka
+          image: confluentinc/cp-kafka:7.8.0
+          command:
+            - bash
+            - -c
+            - |
+              BOOTSTRAP=kafka-0.kafka:9092,kafka-1.kafka:9092,kafka-2.kafka:9092
+              until [ "$(timeout 30 kafka-broker-api-versions --bootstrap-server $BOOTSTRAP 2>/dev/null | grep -c '(id: ')" -ge 3 ]; do
+                echo "waiting for 3 kafka brokers..."
+                sleep 5
+              done
+              echo "kafka: 3 brokers ready"
       containers:
         - name: schema-registry
           image: confluentinc/cp-schema-registry:7.8.0

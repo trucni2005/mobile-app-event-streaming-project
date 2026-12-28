@@ -1,5 +1,5 @@
 # Build + push image lên GHCR khi code của image đó thay đổi, rồi đổi tag trong manifest k8s/
-# Máy local: git pull && make <lane>-up → tag mới nên k8s rollout và pull image mới
+# Máy local: git pull && kubectl apply -k k8s/<lane> → tag mới nên k8s rollout và pull image mới (xem README.md)
 name: images
 
 on:

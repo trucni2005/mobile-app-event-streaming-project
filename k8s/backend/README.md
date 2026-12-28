@@ -1,6 +1,6 @@
 # k8s/backend
 
-Backend lane trên k8s (minikube, chỉ để học). Gồm Postgres và simulator. Simulator gửi log (install, ad revenue) thẳng vào Kafka ở [k8s/streaming](../streaming/README.md), còn subscription thì ghi vào Postgres.
+Backend lane trên k8s (minikube). Gồm Postgres và simulator. Simulator gửi log (install, ad revenue) thẳng vào Kafka ở [k8s/streaming](../streaming/README.md), còn subscription thì ghi vào Postgres.
 
 ## Cấu trúc
 
@@ -41,7 +41,10 @@ cp -r k8s/backend/secrets.example k8s/backend/secrets   # rồi sửa password
 
 # 2. Apply cả lane (tạo namespace backend)
 kubectl apply -k k8s/backend
+kubectl -n backend get pods -w
 ```
+
+`simulator` đứng ở `Init:0/1` tới khi Postgres nhận kết nối (initContainer `wait-for-postgres`).
 
 Lần đầu PVC còn trống, Postgres tự chạy `init.sql` rồi `roles.sql`. Nếu PVC đã có data từ trước, script init bị bỏ qua, phải chạy `roles.sql` bằng tay **một lần** (chạy lại sẽ lỗi `already exists`):
 

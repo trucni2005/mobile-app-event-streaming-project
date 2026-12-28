@@ -1,6 +1,6 @@
 # k8s/streaming
 
-Streaming lane trên k8s (minikube, chỉ để học). Namespace `streaming`. Cần chạy [k8s/backend](../backend/README.md) trước vì Debezium đọc Postgres ở đó, còn simulator gửi log thẳng vào Kafka ở đây. Dữ liệu được [k8s/lakehouse](../lakehouse/README.md) đọc tiếp.
+Streaming lane trên k8s (minikube). Namespace `streaming`. Cần chạy [k8s/backend](../backend/README.md) trước vì Debezium đọc Postgres ở đó, còn simulator gửi log thẳng vào Kafka ở đây. Dữ liệu được [k8s/lakehouse](../lakehouse/README.md) đọc tiếp.
 
 ```
 simulator (ns backend) ───────────────────→ kafka (mobile-app.event) ──────────────────────────→ spark-streaming (ns lakehouse)
@@ -31,7 +31,7 @@ kubectl apply -k k8s/streaming
 kubectl -n streaming get pods -w
 ```
 
-1–2 phút đầu `schema-registry`, `kconnect`, `register-connector` restart vài lần là bình thường: k8s không có `depends_on`, pod lỗi thì chạy lại tới khi Kafka sẵn sàng.
+k8s không có `depends_on`, thứ tự khởi động làm bằng initContainer: `schema-registry`, `kconnect` đứng ở `Init:0/1` tới khi cluster có đủ 3 broker; `register-connector` chờ `kconnect` và `schema-registry` trả lời rồi mới đăng ký connector.
 
 ## Mở UI
 
@@ -49,13 +49,6 @@ kubectl -n streaming exec deploy/kconnect -- curl -s localhost:8083/connectors/s
 kubectl -n streaming exec kafka-0 -- kafka-get-offsets --bootstrap-server localhost:9092 --topic mobile-app.event
 kubectl -n streaming exec kafka-0 -- kafka-get-offsets --bootstrap-server localhost:9092 --topic mobile-app-dbserver.mobile_app.subscription
 ```
-
-## Tự thử để hiểu
-
-| Thử | Quan sát |
-|---|---|
-| `kubectl -n streaming delete pod kafka-1` | Pod mới vẫn tên `kafka-1`, gắn lại đúng PVC cũ |
-| `kubectl -n streaming describe pod <tên>` khi pod lỗi | Đọc mục `Events` ở cuối, đây là chỗ debug đầu tiên |
 
 ## Lưu ý
 

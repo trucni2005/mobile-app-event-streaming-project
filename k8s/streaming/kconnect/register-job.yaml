@@ -2,7 +2,7 @@ apiVersion: batch/v1
 
 # Job: đặt compatibility cho subject trên Schema Registry, rồi đăng ký connector Debezium.
 # Connector nằm trong topic connect_configs nên chỉ cần đăng ký 1 lần. Đổi config hoặc đổi tag image:
-#   make streaming-up   (tự xoá Job cũ rồi apply lại)
+#   kubectl -n streaming delete job register-connector --ignore-not-found && kubectl apply -k k8s/streaming
 kind: Job
 
 metadata:
@@ -10,12 +10,31 @@ metadata:
   namespace: streaming
 
 spec:
-  # Kafka cần 1-2 phút mới sẵn sàng, cho phép thử lại nhiều lần (giãn cách tăng dần)
+  # Đã có initContainer chờ, retry chỉ để đỡ lỗi chập chờn (giãn cách tăng dần)
   backoffLimit: 10
   template:
     spec:
       restartPolicy: OnFailure
       enableServiceLinks: false
+      # REST của kconnect chỉ lên sau khi initContainer của kconnect thấy đủ 3 broker
+      # -> chờ kconnect là gián tiếp chờ Kafka. Schema Registry cũng cần cho bước 1.
+      initContainers:
+        - name: wait-for-deps
+          image: ghcr.io/trucni2005/kconnect:sha-52f2aae
+          imagePullPolicy: IfNotPresent
+          command:
+            - bash
+            - -c
+            - |
+              until curl -sf -o /dev/null http://kconnect:8083/connectors; do
+                echo "waiting for kconnect..."
+                sleep 5
+              done
+              until curl -sf -o /dev/null http://schema-registry:8081/subjects; do
+                echo "waiting for schema-registry..."
+                sleep 5
+              done
+              echo "kconnect, schema-registry: ready"
       containers:
         - name: register
           image: ghcr.io/trucni2005/kconnect:sha-52f2aae   # dùng lại vì đã có sẵn curl
